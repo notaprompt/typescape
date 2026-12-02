@@ -45,19 +45,20 @@ const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const MAX_SCENE_BYTES = 4_500_000;
 const FRAME_CONTROLS = ['frameHorizontal', 'frameVertical', 'frameZoom'];
 const FIELD_PRESETS = [
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'donut', interaction: 'ambient', title: 'Donut', palette: 'mono', density: 180, subject: 'none', speed: .6, animation: 'drift', seed: 17 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'knot', interaction: 'ambient', title: 'Trefoil', palette: 'miami', density: 220, subject: 'none', speed: .6, animation: 'drift', seed: 37 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'mobius', interaction: 'ambient', title: 'Möbius', palette: 'amber', density: 220, subject: 'none', speed: .6, animation: 'drift', seed: 53 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'ripple', interaction: 'ambient', title: 'Ripple', palette: 'ice', density: 200, subject: 'none', speed: .8, animation: 'breathe', seed: 37 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'wake', interaction: 'ambient', title: 'Wake', palette: 'original', density: 200, subject: 'none', speed: .8, animation: 'breathe', seed: 17 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'ribbon', title: 'Undertow', palette: 'original', density: 220, subject: 'none', speed: .6, animation: 'breathe', seed: 17 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'vortex', title: 'Event horizon', palette: 'amber', density: 240, subject: 'none', speed: .6, animation: 'breathe', seed: 63 },
-  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'contour', title: 'Strata', palette: 'ice', density: 240, subject: 'none', speed: .6, animation: 'breathe', seed: 31 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'ripple', interaction: 'ambient', title: 'Ripple', libraryDetail: 'Disturb the water with your cursor, or switch to Music.', palette: 'ice', density: 200, subject: 'none', speed: .8, animation: 'breathe', seed: 37 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'wake', interaction: 'ambient', title: 'Wake', libraryDetail: 'A moving current drawn in glyphs.', palette: 'original', density: 200, subject: 'none', speed: .8, animation: 'breathe', seed: 17 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'knot', interaction: 'ambient', title: 'Trefoil', libraryDetail: 'A luminous knot turns through itself.', palette: 'miami', density: 220, subject: 'none', speed: .6, animation: 'drift', seed: 37 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'mobius', interaction: 'ambient', title: 'Möbius', libraryDetail: 'An amber ribbon with a single twist.', palette: 'amber', density: 220, subject: 'none', speed: .6, animation: 'drift', seed: 53 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'donut', interaction: 'ambient', title: 'Donut', libraryDetail: 'A rotating ring of type.', palette: 'mono', density: 180, subject: 'none', speed: .6, animation: 'drift', seed: 17 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'vortex', title: 'Event horizon', libraryDetail: 'A vortex curls around its dark center.', palette: 'amber', density: 240, subject: 'none', speed: .6, animation: 'breathe', seed: 63 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'ribbon', title: 'Undertow', libraryDetail: 'Layered ribbons fold through a flowing field.', palette: 'original', density: 220, subject: 'none', speed: .6, animation: 'breathe', seed: 17 },
+  { ...DEFAULT_SCENE, kind: 'field', fieldStyle: 'contour', title: 'Strata', libraryDetail: 'Contour lines rise and recede.', palette: 'ice', density: 240, subject: 'none', speed: .6, animation: 'breathe', seed: 31 },
 ];
 
+const initialSculptures = SCULPTURE_STYLES.map(style => FIELD_PRESETS.find(scene => scene.fieldStyle === style));
 const state = {
-  scene: { ...FIELD_PRESETS[0] },
-  variants: FIELD_PRESETS.slice(0, 3).map(scene => validateScene(scene)),
+  scene: { ...initialSculptures[0] },
+  variants: initialSculptures.map(scene => validateScene(scene)),
   prompts: [],
   savedVersions: [],
   selected: 0,
@@ -120,70 +121,70 @@ const PHOTO_RECIPE_INSTRUCTION = `Look at the attached photograph. Return JSON w
 const RECIPE_INSTRUCTION = `First decide whether this limited renderer can actually depict the main subject AND its requested motion. For a subject it cannot draw or animate, return {"fit":"needs_original_art","scenes":[]}. A generic landscape with a related title does not depict an independently moving subject. If the request fits, return {"fit":"supported","scenes":[...]} with exactly three recipes. Each object: {"kind":"coast|forest|city|space|mountains|field","fieldStyle":"donut|knot|mobius|ribbon|vortex|contour|ripple|wake","renderMode":"ascii|dither","animation":"still|drift","interaction":"ambient|pointer|music","palette":"miami|mint|amber|ice|mono|original","density":180,"speed":0.6,"glow":0.35,"seed":17,"subject":"knight|none","title":"short title"}. Choose actual allowed values, not pipe-separated strings. Fields support real 3D donut, trefoil knot and Möbius surfaces, plus abstract Ribbon/Vortex/Contour and reactive Ripple/Wake. Dither is only available for donut, knot and mobius fields; other recipes use ASCII. 3D drift is a seamless rotation loop; still freezes motion. fieldStyle applies only to fields. Start interaction ambient unless pointer or music was explicitly requested; music capture requires the user to choose a source later. Honor requested palette, speed, detail and still/loop. Density 40-140 for scenery or 40-320 for fields, speed 0-2, glow 0-1, seed integer 0-999999. Only the small generic knight is available as a scenery character. Only reinterpret an unsupported subject as an abstract form if the user explicitly asks for abstraction. You cannot draw arbitrary new objects, reconstruct 3D from photos, generate images, browse, or execute code. User concept: `;
 
 const STARTERS = [
-  { asset: 'art/hollow-current.webp', title: 'Hollow Current', artMotion: 'hollow-current',
-    renderMode: 'painted', speed: 1, grain: 0, glow: 0, treatments: [
-      { renderMode: 'dither', palette: 'mint', density: 210, title: 'Hollow Current · Phosphor' },
-      { renderMode: 'painted', palette: 'ice', preserveAccent: false, title: 'Hollow Current · Ice' },
-    ] },
-  { asset: 'art/last-service.webp', title: 'Last Service', artMotion: 'last-service',
+  { asset: 'art/last-service.webp', title: 'Last Service', libraryDetail: 'A late train passes above a rain-slick street.', artMotion: 'last-service',
     renderMode: 'painted', speed: 1, grain: 0, glow: 0, treatments: [
       { renderMode: 'dither', palette: 'amber', density: 240, preserveAccent: false, title: 'Last Service · Sodium' },
       { renderMode: 'creature', charset: 'braille', palette: 'ice', density: 250, preserveAccent: false, title: 'Last Service · Night print' },
     ] },
-  { asset: 'art/argent-reach.webp', title: 'Argent Reach', artMotion: 'argent-reach',
+  { asset: 'art/hollow-current.webp', title: 'Hollow Current', libraryDetail: 'Lights travel across the reservoir’s relay station.', artMotion: 'hollow-current',
     renderMode: 'painted', speed: 1, grain: 0, glow: 0, treatments: [
-      { renderMode: 'dither', palette: 'mono', density: 230, title: 'Argent Reach · Graphite' },
-      { renderMode: 'painted', palette: 'amber', preserveAccent: false, title: 'Argent Reach · Amber' },
+      { renderMode: 'dither', palette: 'mint', density: 210, title: 'Hollow Current · Phosphor' },
+      { renderMode: 'painted', palette: 'ice', preserveAccent: false, title: 'Hollow Current · Ice' },
     ] },
-  { asset: 'art/herbarium.webp', title: 'Herbarium', artMotion: 'herbarium',
+  { asset: 'art/hollow-beacon.webp', title: 'The Hollow Beacon', libraryDetail: 'Lantern light crosses the painted scene.', renderMode: 'painted', grain: 0, glow: 0,
+    artMotion: 'lantern-light', framing: [1, 0, 1], treatments: [
+      { renderMode: 'creature', charset: 'braille', title: 'The Hollow Beacon · Braille' },
+      { renderMode: 'dither', density: 240, title: 'The Hollow Beacon · Dither' },
+    ] },
+  { asset: 'art/herbarium.webp', title: 'Herbarium', libraryDetail: 'A current bends the branches of a cyanotype.', artMotion: 'herbarium',
     renderMode: 'painted', speed: 1, grain: 0, glow: 0, treatments: [
       { renderMode: 'dither', palette: 'ice', density: 285, title: 'Herbarium · Ice print' },
       { renderMode: 'creature', charset: 'braille', palette: 'amber', density: 250, title: 'Herbarium · Amber dots' },
     ] },
-  { asset: 'art/delay-line.webp', title: 'Delay Line', creatorCredit: { name: 'Typescape' },
+  { asset: 'art/first-snow-torii.webp', title: 'First Snow at the Torii', libraryDetail: 'Snow drifts across the shoreline.', renderMode: 'painted', grain: 0, glow: 0,
+    artMotion: 'torii-flurry', atmosphere: 'snow', framing: [.78, .5, 1], speed: 1, treatments: [
+      { renderMode: 'dither', density: 260, title: 'First Snow at the Torii · Dither' },
+      { renderMode: 'painted', palette: 'ice', preserveAccent: false, title: 'First Snow at the Torii · Ice' },
+    ] },
+  { asset: 'art/cypress-court.webp', title: 'Cypress Court', libraryDetail: 'A cat wanders through a stone courtyard.', renderMode: 'painted', grain: 0, glow: 0,
+    artMotion: 'courtyard-cat', framing: [.8, .5, 1], treatments: [
+      { renderMode: 'dither', density: 260, title: 'Cypress Court · Dither' },
+      { renderMode: 'painted', palette: 'mono', preserveAccent: false, title: 'Cypress Court · Monochrome' },
+    ] },
+  { asset: 'art/delay-line.webp', title: 'Delay Line', libraryDetail: 'A radar sweep leaves traces on green glass.', creatorCredit: { name: 'Typescape' },
     artMotion: 'delay-line', framing: [.64, .45, 1], renderMode: 'painted', speed: 1, grain: 0, glow: 0,
     treatments: [
       { renderMode: 'dither', palette: 'amber', density: 240, preserveAccent: false, title: 'Delay Line · Amber return' },
       { renderMode: 'creature', charset: 'braille', palette: 'ice', density: 250, preserveAccent: false, title: 'Delay Line · Ice trace' },
     ] },
-  ...FIELD_PRESETS,
-  { asset: 'art/wolf-rest.webp', frameAssets: ['art/wolf-snarl.webp', 'art/wolf-roar.webp'], title: 'Blue wolf', eyePoints: [[0.4006, 0.399], [0.610, 0.395]] },
-  { asset: 'art/oni.webp', title: 'Cloud oni', eyePoints: [[0.396, 0.474], [0.605, 0.474]] },
-  { asset: 'art/fox.webp', title: 'Ember fox', eyePoints: [[0.410, 0.480], [0.603, 0.480]] },
-  { asset: 'art/moonlit-moth.webp', title: 'Moonlit moth', wingRig: 'luna', animation: 'wingbeat', treatments: [
-    { renderMode: 'dither', palette: 'mint', title: 'Moonlit moth · Dither' },
-    { renderMode: 'painted', palette: 'original', title: 'Moonlit moth · Painted' },
-  ] },
-  { asset: 'art/hollow-beacon.webp', title: 'The Hollow Beacon', renderMode: 'painted', grain: 0, glow: 0,
-    artMotion: 'lantern-light', framing: [1, 0, 1], treatments: [
-      { renderMode: 'creature', charset: 'braille', title: 'The Hollow Beacon · Braille' },
-      { renderMode: 'dither', density: 240, title: 'The Hollow Beacon · Dither' },
-    ] },
-  { asset: 'art/tide-atlas.webp', title: 'Tide Atlas', renderMode: 'painted', grain: 0, glow: 0,
-    artMotion: 'atlas-spiral', framing: [1, .5, 1], treatments: [
-      { renderMode: 'creature', charset: 'dots', title: 'Tide Atlas · Dots' },
-      { renderMode: 'dither', density: 240, title: 'Tide Atlas · Dither' },
-    ] },
-  { asset: 'art/lantern-reef.webp', title: 'Lantern Reef', renderMode: 'painted', grain: 0, glow: 0,
+  { asset: 'art/lantern-reef.webp', title: 'Lantern Reef', libraryDetail: 'Light pulses through the reef.', renderMode: 'painted', grain: 0, glow: 0,
     artMotion: 'reef-pulse', treatments: [
       { renderMode: 'creature', charset: 'dots', title: 'Lantern Reef · Dots' },
       { renderMode: 'dither', palette: 'ice', density: 260, title: 'Lantern Reef · Dither' },
     ] },
-  { asset: 'art/first-snow-torii.webp', title: 'First Snow at the Torii', renderMode: 'painted', grain: 0, glow: 0,
-    artMotion: 'torii-flurry', atmosphere: 'snow', framing: [.78, .5, 1], speed: 1, treatments: [
-      { renderMode: 'dither', density: 260, title: 'First Snow at the Torii · Dither' },
-      { renderMode: 'painted', palette: 'ice', preserveAccent: false, title: 'First Snow at the Torii · Ice' },
+  { asset: 'art/moonlit-moth.webp', title: 'Moonlit moth', libraryDetail: 'A luna moth opens and folds its wings.', wingRig: 'luna', animation: 'wingbeat', treatments: [
+    { renderMode: 'dither', palette: 'mint', title: 'Moonlit moth · Dither' },
+    { renderMode: 'painted', palette: 'original', title: 'Moonlit moth · Painted' },
+  ] },
+  { asset: 'art/tide-atlas.webp', title: 'Tide Atlas', libraryDetail: 'A shell turns within its spiral.', renderMode: 'painted', grain: 0, glow: 0,
+    artMotion: 'atlas-spiral', framing: [1, .5, 1], treatments: [
+      { renderMode: 'creature', charset: 'dots', title: 'Tide Atlas · Dots' },
+      { renderMode: 'dither', density: 240, title: 'Tide Atlas · Dither' },
     ] },
-  { asset: 'art/cypress-court.webp', title: 'Cypress Court', renderMode: 'painted', grain: 0, glow: 0,
-    artMotion: 'courtyard-cat', framing: [.8, .5, 1], treatments: [
-      { renderMode: 'dither', density: 260, title: 'Cypress Court · Dither' },
-      { renderMode: 'painted', palette: 'mono', preserveAccent: false, title: 'Cypress Court · Monochrome' },
+  { asset: 'art/argent-reach.webp', title: 'Argent Reach', libraryDetail: 'Chrome rings orbit above their reflection.', artMotion: 'argent-reach',
+    renderMode: 'painted', speed: 1, grain: 0, glow: 0, treatments: [
+      { renderMode: 'dither', palette: 'mono', density: 230, title: 'Argent Reach · Graphite' },
+      { renderMode: 'painted', palette: 'amber', preserveAccent: false, title: 'Argent Reach · Amber' },
     ] },
-  { asset: 'art/edge-of-the-sky.webp', title: 'The Edge of the Sky', renderMode: 'painted', grain: 0, glow: 0,
+  { asset: 'art/edge-of-the-sky.webp', title: 'The Edge of the Sky', libraryDetail: 'A figure climbs a stairway above the clouds.', renderMode: 'painted', grain: 0, glow: 0,
     artMotion: 'sky-stair', framing: [1, .5, 1], treatments: [
       { renderMode: 'dither', density: 260, title: 'The Edge of the Sky · Dither' },
       { renderMode: 'creature', charset: 'dots', title: 'The Edge of the Sky · Dots' },
     ] },
+  { asset: 'art/wolf-rest.webp', frameAssets: ['art/wolf-snarl.webp', 'art/wolf-roar.webp'], title: 'Blue wolf', libraryDetail: 'A glyph portrait with a shifting expression.', eyePoints: [[0.4006, 0.399], [0.610, 0.395]] },
+  { asset: 'art/oni.webp', title: 'Cloud oni', libraryDetail: 'A breathing ink mask.', eyePoints: [[0.396, 0.474], [0.605, 0.474]] },
+  { asset: 'art/fox.webp', title: 'Ember fox', libraryDetail: 'A fox portrait in glowing glyphs.', eyePoints: [[0.410, 0.480], [0.603, 0.480]] },
+  ...FIELD_PRESETS,
 ];
 
 /** One DOM construction path keeps visible names and accessibility names aligned. */
@@ -1804,35 +1805,51 @@ function openStarter(scene, treatments, options) {
 
 function renderStarters() {
   startLibraryThumbnails();
-  byId('starterGrid').replaceChildren();
-  for (const starter of STARTERS) {
-    const load = () => starter.asset ? loadArtwork(starter) : starter;
-    const control = button('', 'starter', async () => {
-      const revision = ++state.revision;
-      const dialog = byId('libraryDialog');
-      control.setAttribute('aria-busy', 'true');
-      try {
-        const scene = await load();
-        await openStarter(scene, starter.treatments, { revision, dialog });
-      } catch (error) {
-        if (revision === state.revision && dialog.open) reportError(error, 'Could not load this preset.');
-      } finally {
-        control.setAttribute('aria-busy', 'false');
-      }
-    }, {
-      'aria-label': starter.title,
-      'data-action': 'open-preset',
-      'data-preset': starter.asset || starter.fieldStyle || starter.kind,
-    });
-    const meta = element('span', { className: 'starter-meta' });
-    meta.append(element('strong', { text: starter.title }));
-    const canvas = element('canvas', { attributes: { 'aria-hidden': true } });
-    control.append(canvas, meta);
-    const card = element('div', { className: 'starter-card' });
-    card.append(control, libraryMotionButton(starter.title, load, control));
-    byId('starterGrid').append(card);
-    watchLibraryCard(card, canvas, starter.asset ? () => loadArtwork(starter, { thumbnail: true }) : load);
+  const featured = ['last-service', 'hollow-current', 'ripple'].map(key =>
+    STARTERS.find(starter => (starter.artMotion || starter.fieldStyle) === key));
+  const remaining = STARTERS.filter(starter => !featured.includes(starter));
+  const sections = [
+    ['featuredRows', featured],
+    ['liveRows', remaining.filter(starter => starter.asset)],
+    ['musicRows', remaining.filter(starter => starter.kind === 'field')],
+  ];
+  for (const [id, starters] of sections) {
+    const list = byId(id);
+    list.replaceChildren(...starters.map(starter => libraryPresetCard(starter)));
   }
+}
+
+function libraryPresetCard(starter) {
+  const load = () => starter.asset ? loadArtwork(starter)
+    : { ...starter, interaction: starter.fieldStyle === 'ripple' ? 'pointer' : 'music' };
+  const control = button('', 'starter', async () => {
+    const revision = ++state.revision;
+    const dialog = byId('libraryDialog');
+    control.setAttribute('aria-busy', 'true');
+    try {
+      const scene = await load();
+      await openStarter(scene, starter.treatments, { revision, dialog });
+    } catch (error) {
+      if (revision === state.revision && dialog.open) reportError(error, 'Could not load this preset.');
+    } finally {
+      control.setAttribute('aria-busy', 'false');
+    }
+  }, {
+    'aria-label': starter.title,
+    'data-action': 'open-preset',
+    'data-preset': starter.asset || starter.fieldStyle || starter.kind,
+  });
+  const meta = element('span', { className: 'starter-meta' });
+  const descriptionId = 'preset-note-' + (starter.artMotion || starter.fieldStyle || starter.title.replace(/ /g, '-'));
+  meta.append(element('strong', { text: starter.title }),
+    element('small', { text: starter.libraryDetail, attributes: { id: descriptionId } }));
+  control.setAttribute('aria-describedby', descriptionId);
+  const canvas = element('canvas', { attributes: { 'aria-hidden': true } });
+  control.append(canvas, meta);
+  const card = element('div', { className: 'starter-card library-row' });
+  card.append(control, libraryMotionButton(starter.title, load, control));
+  watchLibraryCard(card, canvas, starter.asset ? () => loadArtwork(starter, { thumbnail: true }) : load);
+  return card;
 }
 
 function updateProviderFields() {
@@ -2891,6 +2908,8 @@ function bindLibraryPlayroom() {
         onMode(selected) {
           for (const card of cards) card.setAttribute('aria-expanded', String(card.dataset.playPreview === selected));
           opener = cards.find(card => card.dataset.playPreview === selected);
+          const selectedRow = opener?.closest('.playroom-card');
+          if (selectedRow && selectedRow.nextElementSibling !== host) selectedRow.after(host);
           root.querySelector('#pr-heading').textContent = opener?.querySelector('strong').textContent || 'Playroom';
         },
       });
@@ -2959,6 +2978,14 @@ function bindControls() {
   byId('clearSavedSearch').addEventListener('click', clearSavedSearch);
   const motionDialog = byId('libraryMotionDialog');
   playroom = bindLibraryPlayroom();
+  for (const button of byId('starterSection').querySelectorAll('[data-library-jump]')) {
+    button.addEventListener('click', () => {
+      const heading = byId('library' + button.dataset.libraryJump);
+      heading.style.scrollMarginTop = `${button.parentElement.offsetHeight + 8}px`;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'start' });
+    });
+  }
   byId('libraryDialog').addEventListener('close', () => {
     if (byId('libraryDialog').open) return;
     playroom.close();

@@ -47,7 +47,7 @@ open src-tauri/target/release/bundle/macos/Typescape.app
 
 Choose **Set wallpaper**, then close the Studio window. The wallpaper keeps playing. Use the Typescape menu bar icon to stop it or get back to Studio.
 
-For something you can play, open **Library → Presets → Playroom wallpapers**. Pixel football lets you kick the ball with the tip of your cursor. Ink trail keeps the marks you draw. In Table tennis, your pointer is the left paddle. Each card has its own **Set wallpaper** button on Mac.
+For something you can play, open **Library → Presets**. Pixel football is in **Featured**. Catch the edge of the ball with your cursor for an angled shot. **Interactive** has Ink trail and Table tennis. Each of the three has a **Set wallpaper** button on Mac.
 
 ## The look
 

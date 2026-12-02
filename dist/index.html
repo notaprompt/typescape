@@ -130,31 +130,49 @@
 <dialog id="libraryDialog" class="library-dialog" aria-labelledby="libraryTitle"><div class="modal-head"><h2 id="libraryTitle">Library</h2><button class="close icon-button" aria-label="Close Library"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
 <div class="library-tabs" role="tablist" aria-label="Library"><button id="presetTab" role="tab" aria-selected="true" aria-controls="starterSection">Presets</button><button id="collectionTab" role="tab" aria-selected="false" aria-controls="collectionPanel" tabindex="-1">Saved <span id="collectionCount">0</span></button></div>
 <section class="starter-section" id="starterSection" role="tabpanel" aria-labelledby="presetTab">
-  <section class="library-playroom" aria-labelledby="playroomWallpapersTitle">
-    <h3 id="playroomWallpapersTitle">Playroom wallpapers</h3>
-    <div class="playroom-cards">
-      <div class="playroom-card">
-        <button type="button" class="starter" data-play-preview="football" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Pixel football">
-          <img src="art/playroom-football.webp" alt="" width="512" height="288"><span class="starter-meta"><strong>Pixel football</strong></span>
+  <nav class="library-jumps" aria-label="Preset sections">
+    <button type="button" data-library-jump="Featured">Featured</button>
+    <button type="button" data-library-jump="Live">Live scenes</button>
+    <button type="button" data-library-jump="Music">Music reactive</button>
+    <button type="button" data-library-jump="Interactive">Interactive</button>
+  </nav>
+  <div id="starterGrid">
+    <section class="library-section" aria-labelledby="libraryFeatured">
+      <h3 id="libraryFeatured" tabindex="-1">Featured</h3>
+      <div id="featuredRows"></div>
+      <div class="playroom-card library-row">
+        <button type="button" class="starter" data-play-preview="football" aria-describedby="playroom-football-note" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Pixel football">
+          <img src="art/playroom-football.webp" alt="" loading="lazy" decoding="async" width="512" height="288"><span class="starter-meta"><strong>Pixel football</strong><small id="playroom-football-note">Kick the ball with your cursor.</small></span>
         </button>
         <button type="button" class="text-button playroom-set" data-play-apply="football" aria-label="Set Pixel football as wallpaper" hidden>Set wallpaper</button>
       </div>
-      <div class="playroom-card">
-        <button type="button" class="starter" data-play-preview="ink" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Ink trail">
-          <img src="art/playroom-ink.webp" alt="" width="512" height="288"><span class="starter-meta"><strong>Ink trail</strong></span>
+    </section>
+    <section class="library-section" aria-labelledby="libraryLive">
+      <h3 id="libraryLive" tabindex="-1">Live scenes</h3>
+      <div id="liveRows"></div>
+    </section>
+    <section class="library-section" aria-labelledby="libraryMusic">
+      <h3 id="libraryMusic" tabindex="-1">Music reactive</h3>
+      <p>Choose an audio source in Studio to play along with your music.</p>
+      <div id="musicRows"></div>
+    </section>
+    <section class="library-section" aria-labelledby="libraryInteractive">
+      <h3 id="libraryInteractive" tabindex="-1">Interactive</h3>
+      <div class="playroom-card library-row">
+        <button type="button" class="starter" data-play-preview="ink" aria-describedby="playroom-ink-note" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Ink trail">
+          <img src="art/playroom-ink.webp" alt="" loading="lazy" decoding="async" width="512" height="288"><span class="starter-meta"><strong>Ink trail</strong><small id="playroom-ink-note">Draw a line as you move your cursor.</small></span>
         </button>
         <button type="button" class="text-button playroom-set" data-play-apply="ink" aria-label="Set Ink trail as wallpaper" hidden>Set wallpaper</button>
       </div>
-      <div class="playroom-card">
-        <button type="button" class="starter" data-play-preview="rally" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Table tennis">
-          <img src="art/playroom-rally.webp" alt="" width="512" height="288"><span class="starter-meta"><strong>Table tennis</strong></span>
+      <div class="playroom-card library-row">
+        <button type="button" class="starter" data-play-preview="rally" aria-describedby="playroom-rally-note" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Table tennis">
+          <img src="art/playroom-rally.webp" alt="" loading="lazy" decoding="async" width="512" height="288"><span class="starter-meta"><strong>Table tennis</strong><small id="playroom-rally-note">Move your paddle to return the ball.</small></span>
         </button>
         <button type="button" class="text-button playroom-set" data-play-apply="rally" aria-label="Set Table tennis as wallpaper" hidden>Set wallpaper</button>
       </div>
-    </div>
-    <div id="libraryPlayroomPreview" hidden></div>
-  </section>
-  <div id="starterGrid" class="starter-grid"></div>
+    </section>
+  </div>
+  <div id="libraryPlayroomPreview" hidden></div>
 </section>
 <section id="collectionPanel" aria-label="Saved wallpapers" role="tabpanel" aria-labelledby="collectionTab" hidden>
   <button type="button" id="saveLiveWallpaper" class="secondary" hidden>Save live wallpaper</button>

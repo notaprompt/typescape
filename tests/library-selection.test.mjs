@@ -10,6 +10,31 @@ const selection = app.slice(app.indexOf('function sceneArtwork('), app.indexOf('
 const library = app.slice(app.indexOf('function openLibrary('), app.indexOf('function showCollection('));
 const artworkLoader = app.slice(app.indexOf('async function loadArtwork('), app.indexOf('function openStarter('));
 
+test('the preset catalog features one copy of each wallpaper and groups fields separately from moving art', () => {
+  const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8');
+  const fields = app.slice(app.indexOf('const FIELD_PRESETS ='), app.indexOf('const initialSculptures'));
+  const starters = app.slice(app.indexOf('const STARTERS ='), app.indexOf('/** One DOM construction path'));
+  const render = app.slice(app.indexOf('function renderStarters()'), app.indexOf('function libraryPresetCard('));
+  const sections = {};
+  const catalog = runInNewContext(`${fields}\n${starters}\n${render}\nrenderStarters(); STARTERS;`, {
+    DEFAULT_SCENE: {}, startLibraryThumbnails() {}, libraryPresetCard: starter => starter,
+    byId: id => ({ replaceChildren(...cards) { sections[id] = cards; } }),
+  });
+  assert.deepEqual(sections.featuredRows.map(s => s.title), ['Last Service', 'Hollow Current', 'Ripple']);
+  assert.deepEqual(sections.liveRows.slice(0, 4).map(s => s.title), ['The Hollow Beacon', 'Herbarium', 'First Snow at the Torii', 'Cypress Court']);
+  assert.ok(sections.liveRows.every(s => s.asset));
+  assert.equal(sections.musicRows[0].fieldStyle, 'wake');
+  assert.ok(sections.musicRows.every(s => s.kind === 'field'));
+  const rendered = Object.values(sections).flat();
+  assert.equal(rendered.length, catalog.length);
+  assert.equal(new Set(rendered).size, catalog.length);
+  assert.ok(rendered.every(s => s.libraryDetail));
+  const playroom = [...html.matchAll(/data-play-preview="(\w+)"/g)].map(match => match[1]);
+  assert.deepEqual(playroom, ['football', 'ink', 'rally']);
+  assert.ok(html.indexOf('id="featuredRows"') < html.indexOf('data-play-preview="football"'));
+  assert.ok(html.indexOf('data-play-preview="football"') < html.indexOf('id="liveRows"'));
+});
+
 test('switching a sculpture between ASCII and Dither retains its selected detail', () => {
   const bind = app.slice(app.indexOf("  byId('renderMode').addEventListener"), app.indexOf("  byId('grain').addEventListener"));
   for (const [fieldStyle, density, interaction] of [['donut', 80, 'pointer'], ['knot', 40, 'music'], ['mobius', 260, 'ambient']]) {
