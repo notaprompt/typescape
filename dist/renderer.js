@@ -1436,6 +1436,7 @@ export class AsciiRenderer {
     this.landscapeSource=options.landscapeSource;
     this.desktopFilm=options.desktopFilm===true;
     this.previewFilm=options.previewFilm===true;
+    this.demoFieldInput=options.thumbnail===true&&options.demoFieldInput===true;
     this.pointer={x:.5,y:.5,tx:.5,ty:.5,energy:0,target:0,active:false,down:false,lastEvent:0,lastPhase:null};
     this.audio={bass:0,mid:0,high:0,level:0,target:{bass:0,mid:0,high:0,level:0},lastUpdate:null};
     this.interactive=options.interactive===true;this.inputListeners=[];
@@ -3553,6 +3554,16 @@ export class AsciiRenderer {
     const elapsed=this.last===null?interval:now-this.last;
     if(elapsed<interval-.2)return;
     this.last=this.last===null?now:this.last+Math.max(1,Math.floor((elapsed+.2)/interval))*interval;
+    // Demonstrate the stock field in the Library with the same inputs as desktop
+    // playback. Browsing never opens the microphone or moves the system cursor.
+    if(this.demoFieldInput){
+      const t=this.time;
+      if(this.scene.interaction==='pointer')this.setPointer(.5+.34*Math.sin(t*1.37),.5+.23*Math.sin(t*2.13));
+      if(this.scene.interaction==='music'){
+        const kick=Math.exp(-8*(t%.55)),hat=Math.exp(-14*((t+.1375)%.275));
+        this.setAudio({bass:.12+.72*kick,mid:.3+.19*Math.sin(t*3.5),high:.1+.58*hat,level:.3+.42*kick,beat:kick});
+      }
+    }
     this.render(this.time,true);
   }
   start() {

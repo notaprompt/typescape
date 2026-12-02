@@ -132,3 +132,38 @@ test('a covered Library holds loaded cards and defers thumbnails until reveal', 
   await flush();
   assert.deepEqual(events.slice(-2), [['covered', 'First', false], ['loaded', 'Second']]);
 });
+
+test('visible presets rotate without input, while focus, pause and saved previews retain control', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let observe;
+  const events = [];
+  const thumbs = observeThumbnails({}, (_surface, name) => ({
+    start() { events.push('play ' + name); },
+    stop() { events.push('stop ' + name); },
+    dispose() {},
+  }), callback => {
+    observe = callback;
+    return { observe() {}, disconnect() {} };
+  });
+  t.after(() => thumbs.clear());
+  const [train, game, saved] = [{}, {}, {}];
+  thumbs.watch(train, () => 'train', true);
+  thumbs.watch(game, () => 'game', true);
+  thumbs.watch(saved, () => 'saved');
+  observe([train, game, saved].map(target => ({ target, isIntersecting: true, intersectionRatio: 1 })));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['play train']);
+  t.mock.timers.tick(3500);
+  assert.equal(events.at(-1), 'play game');
+  thumbs.play(saved);
+  t.mock.timers.tick(10000);
+  assert.equal(events.at(-1), 'play saved');
+  thumbs.pause(saved);
+  assert.equal(events.at(-1), 'play train');
+  thumbs.setMotionEnabled(false);
+  t.mock.timers.tick(10000);
+  assert.equal(events.at(-1), 'stop train');
+  observe([{ target: train, isIntersecting: true, intersectionRatio: .2 }]);
+  thumbs.setMotionEnabled(true);
+  assert.equal(events.at(-1), 'play game');
+});

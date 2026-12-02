@@ -82,6 +82,8 @@ let draftTimer;
 let draftWriteFailed = false;
 let variantRenderers = [];
 let libraryThumbnails;
+let libraryPreviewsPaused;
+const watchedLibraryCards = new WeakSet();
 let libraryMotion;
 let toastTimer;
 let libraryTab = 'presets';
@@ -1249,13 +1251,65 @@ async function removeSavedScene(item) {
   }
 }
 
+function desktopThumbnail(media) {
+  const desktop = element('span', { className: 'library-desktop', attributes: { 'aria-hidden': true } });
+  const bar = element('span', { className: 'mini-menu' });
+  bar.append(element('span', { text: 'Finder　View' }), element('span', { text: '9:41' }));
+  desktop.append(media, bar, element('span', { className: 'mini-folders' }), element('span', { className: 'mini-dock' }));
+  return desktop;
+}
+
+function clipThumbnail(poster, source) {
+  const video = element('video', { className: 'mini-film', attributes: { 'aria-hidden': true } });
+  video.muted = video.defaultMuted = video.loop = video.playsInline = true;
+  video.preload = 'none';
+  let requested = false, covered = false;
+  const sync = () => {
+    if (requested && !covered) {
+      if (!video.hasAttribute('src')) video.src = source;
+      video.play().catch(() => {});
+    } else video.pause();
+  };
+  video.addEventListener('playing', () => { video.classList.add('shown'); });
+  poster.after(video);
+  return {
+    ready: true,
+    start() { requested = true; sync(); },
+    stop() { requested = false; sync(); },
+    setOccluded(value) { covered = value; sync(); },
+    dispose() { requested = false; video.pause(); video.removeAttribute('src'); video.load(); video.remove(); },
+  };
+}
+
+function syncLibraryPreviews() {
+  const control = byId('libraryPreviews');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const enabled = !reduced && !(libraryPreviewsPaused ?? navigator.connection?.saveData);
+  control.hidden = reduced || libraryTab === 'saved';
+  control.textContent = enabled ? 'Pause previews' : 'Play previews';
+  libraryThumbnails?.setMotionEnabled(enabled);
+}
+
+function watchPlayroomThumbnails() {
+  for (const action of byId('starterGrid').querySelectorAll('[data-play-preview]')) {
+    const media = action.querySelector('img');
+    if (!media.closest('.library-desktop')) {
+      const anchor = media.nextSibling;
+      action.insertBefore(desktopThumbnail(media), anchor);
+    }
+    const mode = action.dataset.playPreview;
+    watchLibraryCard(action.closest('.library-row'), media, () => ({ previewClip: `art/playroom-${mode}-thumb.mp4` }), true);
+  }
+}
+
 function startLibraryThumbnails() {
   if (libraryThumbnails) {
     libraryThumbnails.clear();
     return;
   }
-  libraryThumbnails = observeThumbnails(byId('libraryDialog'), (canvas, scene) => {
-    const animation = reducedMotion ? 'still' : scene.animation === 'growl' ? 'breathe' : scene.animation ?? 'drift';
+  libraryThumbnails = observeThumbnails(byId('libraryDialog'), (canvas, scene, automatic) => {
+    if (scene.previewClip) return clipThumbnail(canvas, scene.previewClip);
+    const animation = scene.animation === 'growl' ? 'breathe' : scene.animation ?? 'drift';
     const film = AsciiRenderer.landscapeAsset(scene);
     let landscapeSource;
     if (film) {
@@ -1266,14 +1320,15 @@ function startLibraryThumbnails() {
     }
     return studioPreview(canvas, {
       ...scene, frames: [], animation, density: scene.renderMode === 'creature' ? 110 : 80,
-    }, { thumbnail: true, framesPerSecond: 15, maxPixels: 150_000, landscapeSource });
+    }, { thumbnail: true, demoFieldInput: automatic && scene.kind === 'field', framesPerSecond: 15, maxPixels: 150_000, landscapeSource });
   });
   libraryThumbnails.setOccluded(studioOccluded);
 }
 
-function watchLibraryCard(card, canvas, load) {
-  libraryThumbnails.watch(canvas, load);
-  if (reducedMotion) return;
+function watchLibraryCard(card, canvas, load, automatic = false) {
+  libraryThumbnails.watch(canvas, load, automatic);
+  if (watchedLibraryCards.has(card)) return;
+  watchedLibraryCards.add(card);
   card.addEventListener('pointerenter', event => {
     if (event.pointerType !== 'touch') libraryThumbnails.play(canvas);
   });
@@ -1478,6 +1533,7 @@ function clearSavedSearch() {
 }
 
 function renderCollection() {
+  syncLibraryPreviews();
   startLibraryThumbnails();
   byId('collectionGrid').replaceChildren();
   byId('emptyCollection').hidden = state.collection.length > 0;
@@ -1817,6 +1873,8 @@ function renderStarters() {
     const list = byId(id);
     list.replaceChildren(...starters.map(starter => libraryPresetCard(starter)));
   }
+  watchPlayroomThumbnails();
+  syncLibraryPreviews();
 }
 
 function libraryPresetCard(starter) {
@@ -1844,11 +1902,16 @@ function libraryPresetCard(starter) {
   meta.append(element('strong', { text: starter.title }),
     element('small', { text: starter.libraryDetail, attributes: { id: descriptionId } }));
   control.setAttribute('aria-describedby', descriptionId);
-  const canvas = element('canvas', { attributes: { 'aria-hidden': true } });
-  control.append(canvas, meta);
+  const film = starter.asset && AsciiRenderer.landscapeAsset({ kind: 'image', artMotion: starter.artMotion });
+  const media = film
+    ? element('img', { attributes: { alt: '', loading: 'lazy', src: starter.asset.replace(/\.webp$/, '-thumb.webp') } })
+    : element('canvas', { attributes: { 'aria-hidden': true } });
+  control.append(desktopThumbnail(media), meta);
   const card = element('div', { className: 'starter-card library-row' });
   card.append(control, libraryMotionButton(starter.title, load, control));
-  watchLibraryCard(card, canvas, starter.asset ? () => loadArtwork(starter, { thumbnail: true }) : load);
+  const preview = film ? () => ({ previewClip: film.replace(/\.mp4$/, '-thumb.mp4') })
+    : starter.asset ? () => loadArtwork(starter, { thumbnail: true }) : load;
+  watchLibraryCard(card, media, preview, true);
   return card;
 }
 
@@ -2851,6 +2914,19 @@ function bindStudioVisibility() {
 }
 
 function bindLibraryPlayroom() {
+  const preferenceKey = 'typescape.library-previews-paused';
+  try {
+    const saved = localStorage.getItem(preferenceKey);
+    if (saved !== null) libraryPreviewsPaused = saved === 'true';
+  } catch { /* The preference can still be used for this session. */ }
+  byId('libraryPreviews').addEventListener('click', () => {
+    libraryPreviewsPaused = !(libraryPreviewsPaused ?? navigator.connection?.saveData);
+    try { localStorage.setItem(preferenceKey, String(libraryPreviewsPaused)); } catch { /* Session only. */ }
+    syncLibraryPreviews();
+  });
+  matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', syncLibraryPreviews);
+  navigator.connection?.addEventListener?.('change', syncLibraryPreviews);
+
   const library = byId('libraryDialog');
   const host = byId('libraryPlayroomPreview');
   const cards = [...library.querySelectorAll('[data-play-preview]')];

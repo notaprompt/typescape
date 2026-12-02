@@ -17,7 +17,7 @@ test('the preset catalog features one copy of each wallpaper and groups fields s
   const render = app.slice(app.indexOf('function renderStarters()'), app.indexOf('function libraryPresetCard('));
   const sections = {};
   const catalog = runInNewContext(`${fields}\n${starters}\n${render}\nrenderStarters(); STARTERS;`, {
-    DEFAULT_SCENE: {}, startLibraryThumbnails() {}, libraryPresetCard: starter => starter,
+    DEFAULT_SCENE: {}, startLibraryThumbnails() {}, watchPlayroomThumbnails() {}, syncLibraryPreviews() {}, libraryPresetCard: starter => starter,
     byId: id => ({ replaceChildren(...cards) { sections[id] = cards; } }),
   });
   assert.deepEqual(sections.featuredRows.map(s => s.title), ['Last Service', 'Hollow Current', 'Ripple']);
@@ -146,6 +146,27 @@ test('a Library film card chooses its clip at playback size and keeps the saved 
     assert.equal(zoom.options.landscapeSource(), `art/${artMotion}.mp4`);
   }
   assert.equal(paint(canvas, { kind: 'field', fieldStyle: 'donut' }).options.landscapeSource, undefined);
+  const pointer = { kind: 'field', fieldStyle: 'ripple', interaction: 'pointer' };
+  assert.equal(paint(canvas, pointer, true).options.demoFieldInput, true);
+  assert.equal(paint(canvas, pointer, false).options.demoFieldInput, false);
+});
+
+test('catalog motion has its own pause and defaults to the device data and motion preferences', () => {
+  const sync = app.slice(app.indexOf('function syncLibraryPreviews()'), app.indexOf('function watchPlayroomThumbnails()'));
+  for (const [explicit, saveData, reduced, expected] of [
+    [undefined, false, false, true], [true, false, false, false],
+    [undefined, true, false, false], [false, true, false, true], [false, false, true, false],
+  ]) {
+    let motion;
+    const control = {};
+    runInNewContext(sync + '\nsyncLibraryPreviews();', {
+      byId: () => control, matchMedia: () => ({ matches: reduced }), libraryPreviewsPaused: explicit,
+      state: { paused: true }, navigator: { connection: { saveData } }, libraryTab: 'presets',
+      libraryThumbnails: { setMotionEnabled(enabled) { motion = enabled; } },
+    });
+    assert.equal(motion, expected);
+    assert.equal(control.hidden, reduced);
+  }
 });
 
 function selectionFixture(assets) {
