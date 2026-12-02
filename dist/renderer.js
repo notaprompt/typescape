@@ -3453,6 +3453,7 @@ export class AsciiRenderer {
     this.occluded=occluded;
     if(occluded){this.clearPointer();this.clearAudio();}
     this.syncFrameLoop();
+    if(!occluded && this.needsVisibleFrame)this.render(this.time);
   }
   setSuspended(suspended) {
     if(this.dead||suspended===!!this.suspended)return;
@@ -3473,6 +3474,9 @@ export class AsciiRenderer {
   }
   render(seconds=0,reuseQuietArtwork=false) {
     if(this.dead||this.suspended)return;this.time=seconds;
+    // Resizing and image decodes can also request a frame outside the animation loop.
+    if(this.occluded){this.needsVisibleFrame=true;return;}
+    this.needsVisibleFrame=false;
     // Do not resize or clear the visible canvas until replacement artwork is
     // decoded. The load token prevents older requests from releasing this gate.
     if(this.imageLoading||!this.resize()||!this.ctx||!this.cols)return;

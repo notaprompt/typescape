@@ -310,6 +310,47 @@ test('a covered preview holds the canvas and logical clock without overriding ma
   assert.equal(clock.pending(), 0);
 });
 
+test('an occluded preview defers direct paints from resizing or artwork completion until reveal', () => {
+  const paints = [];
+  const preview = Object.assign(Object.create(AsciiRenderer.prototype), {
+    time: 0, resize() { paints.push(this.time); return false; },
+    clearPointer() {}, clearAudio() {}, syncFrameLoop() {},
+  });
+  preview.setOccluded(true);
+  preview.render(1);
+  preview.render(2);
+  assert.deepEqual(paints, []);
+  preview.setOccluded(false);
+  assert.deepEqual(paints, [2]);
+  preview.setOccluded(true);
+  preview.setOccluded(false);
+  assert.deepEqual(paints, [2]);
+});
+
+test('native Studio visibility updates the active renderer, static variations and library previews', async () => {
+  const app = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
+  const binding = app.slice(app.indexOf('function bindStudioVisibility('), app.indexOf('function bindLibraryPlayroom('));
+  const previews = Array.from({ length: 6 }, () => ({ covered: [], setOccluded(value) { this.covered.push(value); } }));
+  let emit, reply, disconnected = false;
+  const window = new EventTarget();
+  const initial = new Promise(resolve => { reply = resolve; });
+  vm.runInNewContext(binding + '\nbindStudioVisibility()', {
+    window, studioOccluded: false, renderer: previews[0], variantRenderers: previews.slice(1, 3),
+    libraryMotion: { player: previews[3] }, libraryThumbnails: previews[4], playroom: previews[5],
+    native: { event: { async listen(_name, callback) { emit = callback; return () => { disconnected = true; }; } } },
+    invoke: () => initial,
+  });
+  emit({ payload: false });
+  reply(true);
+  await new Promise(resolve => setImmediate(resolve));
+  for (const preview of previews) assert.deepEqual(preview.covered, [true]);
+  emit({ payload: true });
+  window.dispatchEvent(new Event('pagehide'));
+  emit({ payload: false });
+  assert.equal(disconnected, true);
+  for (const preview of previews) assert.deepEqual(preview.covered, [true, false]);
+});
+
 test('playback edits retain glyph plates and change speed without a phase jump', () => {
   const scene = {
     kind: 'image', image: 'local-image', frames: [], renderMode: 'creature',

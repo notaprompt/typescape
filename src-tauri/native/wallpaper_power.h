@@ -3,6 +3,11 @@
 
 #include <stdbool.h>
 
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
+FOUNDATION_EXPORT NSNotificationName const TypescapeSessionAwakeDidChangeNotification;
+#endif
+
 typedef void (*TypescapeMotionChanged)(bool allowed);
 
 // Install one observer per process on the main thread. Changes to motion or

@@ -159,6 +159,17 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "printProcess": {
+              "type": "string",
+              "enum": [
+                "painted",
+                "ascii",
+                "dither",
+                "braille",
+                "dots",
+                "creature"
+              ]
+            },
             "title": {
               "type": "string"
             },
@@ -204,29 +215,12 @@
                 1
               ]
             },
-            "renderMode": {
-              "type": "string",
-              "enum": [
-                "painted",
-                "ascii",
-                "dither",
-                "creature"
-              ]
-            },
             "animation": {
               "type": "string",
               "enum": [
                 "still",
                 "drift",
                 "breathe"
-              ]
-            },
-            "charset": {
-              "type": "string",
-              "enum": [
-                "mixed",
-                "braille",
-                "dots"
               ]
             },
             "atmosphere": {
@@ -252,14 +246,13 @@
             }
           },
           "required": [
+            "printProcess",
             "title",
             "palette",
             "density",
             "speed",
             "glow",
-            "renderMode",
             "animation",
-            "charset",
             "atmosphere",
             "grain"
           ]

@@ -7,6 +7,14 @@
 
 static atomic_bool motionAllowed = true;
 static atomic_bool sessionAwake = true;
+NSNotificationName const TypescapeSessionAwakeDidChangeNotification = @"TypescapeSessionAwakeDidChange";
+static NSString *const screenLocked = @"com.apple.screenIsLocked";
+static NSString *const screenUnlocked = @"com.apple.screenIsUnlocked";
+
+static bool currentScreenLocked(void) {
+    NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+    return [session[@"CGSSessionScreenIsLocked"] boolValue];
+}
 
 @interface TypescapeWallpaperPower : NSObject
 - (instancetype)initWithCallback:(TypescapeMotionChanged)callback;
@@ -17,6 +25,7 @@ static atomic_bool sessionAwake = true;
     bool _displayAsleep;
     bool _systemAsleep;
     bool _sessionInactive;
+    bool _screenLocked;
 }
 
 - (instancetype)initWithCallback:(TypescapeMotionChanged)callback {
@@ -26,6 +35,11 @@ static atomic_bool sessionAwake = true;
         _displayAsleep = CGDisplayIsAsleep(typescape_wallpaper_display_id());
         NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
         _sessionInactive = [session[(__bridge NSString *)kCGSessionOnConsoleKey] isEqual:@NO];
+        for (NSString *name in @[screenLocked, screenUnlocked]) {
+            [NSDistributedNotificationCenter.defaultCenter addObserver:self selector:@selector(handleNotification:)
+                name:name object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+        }
+        _screenLocked = [session[@"CGSSessionScreenIsLocked"] boolValue];
         NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
         for (NSNotificationName name in @[
             NSWorkspaceWillSleepNotification, NSWorkspaceDidWakeNotification,
@@ -45,12 +59,15 @@ static atomic_bool sessionAwake = true;
 }
 
 - (void)publish {
-    bool awake = !_displayAsleep && !_systemAsleep && !_sessionInactive;
+    bool awake = !_displayAsleep && !_systemAsleep && !_sessionInactive && !_screenLocked;
     bool allowed = awake
         && !NSProcessInfo.processInfo.lowPowerModeEnabled
         && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     bool wasAwake = atomic_exchange_explicit(&sessionAwake, awake, memory_order_relaxed);
     bool previous = atomic_exchange_explicit(&motionAllowed, allowed, memory_order_relaxed);
+    if (wasAwake != awake) {
+        [NSNotificationCenter.defaultCenter postNotificationName:TypescapeSessionAwakeDidChangeNotification object:self];
+    }
     if ((previous != allowed || wasAwake != awake) && _callback) _callback(allowed);
 }
 
@@ -60,6 +77,7 @@ static atomic_bool sessionAwake = true;
     } else if ([name isEqualToString:NSWorkspaceDidWakeNotification]) {
         _systemAsleep = false;
         _displayAsleep = CGDisplayIsAsleep(typescape_wallpaper_display_id());
+        _screenLocked = currentScreenLocked();
     } else if ([name isEqualToString:NSWorkspaceScreensDidSleepNotification]) {
         _displayAsleep = true;
     } else if ([name isEqualToString:NSWorkspaceScreensDidWakeNotification]) {
@@ -69,6 +87,11 @@ static atomic_bool sessionAwake = true;
     } else if ([name isEqualToString:NSWorkspaceSessionDidBecomeActiveNotification]) {
         _sessionInactive = false;
         _displayAsleep = CGDisplayIsAsleep(typescape_wallpaper_display_id());
+        _screenLocked = currentScreenLocked();
+    } else if ([name isEqualToString:screenLocked]) {
+        _screenLocked = true;
+    } else if ([name isEqualToString:screenUnlocked]) {
+        _screenLocked = false;
     }
     [self publish];
 }

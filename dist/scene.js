@@ -131,10 +131,15 @@ export function parseAiPhotoTreatments(text, photo, sourceScene) {
  const source = sourceScene?.kind === 'image' && sourceScene.image === photo.data ? sourceScene : undefined;
  const authoredMotion = source?.artMotion || source?.wingRig || source?.frames?.length === 2;
  const scenes = aiRecipeList(text,'treatments').map(treatment => {
-  if (!treatment || !['painted','ascii','dither','creature'].includes(treatment.renderMode)) {
+  const process = treatment?.printProcess;
+  const dotPrint = process === 'braille' || process === 'dots';
+  const renderMode = dotPrint ? 'creature' : process ?? treatment?.renderMode;
+  if (!['painted','ascii','dither','creature'].includes(renderMode)) {
    throw Error('The model returned an unsupported photo treatment.');
   }
-  const {title, renderMode, palette, density, charset, animation, speed, glow, grain, atmosphere} = treatment;
+  // Earlier recipe responses carry the renderer's mode and character set separately.
+  const charset = dotPrint ? process : process === undefined ? treatment.charset : 'mixed';
+  const {title, palette, density, animation, speed, glow, grain, atmosphere} = treatment;
   return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title, renderMode, palette, density, charset,
    artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing,
    animation:authoredMotion ? source.animation : animation, speed:authoredMotion ? source.speed : speed,

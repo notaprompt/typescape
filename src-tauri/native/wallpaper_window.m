@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 
 #include "wallpaper_window.h"
+#include "wallpaper_power.h"
 
 static NSString *const builtinPreference = @"TypescapePreferBuiltInDisplay";
 
@@ -57,6 +58,10 @@ static atomic_bool studioVisible = false;
         _snapshot = snapshot;
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(occlusionChanged:)
                                                    name:NSWindowDidChangeOcclusionStateNotification object:nil];
+        if (snapshot == &studioVisible) {
+            [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(occlusionChanged:)
+                name:TypescapeSessionAwakeDidChangeNotification object:nil];
+        }
     }
     return self;
 }
@@ -68,11 +73,14 @@ static atomic_bool studioVisible = false;
 }
 
 - (void)occlusionChanged:(NSNotification *)notification {
-    if (notification.object == _window) [self publish];
+    if (notification.object == _window || [notification.name isEqualToString:TypescapeSessionAwakeDidChangeNotification]) {
+        [self publish];
+    }
 }
 
 - (void)publish {
-    const bool visible = (_window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+    const bool visible = (_window.occlusionState & NSWindowOcclusionStateVisible) != 0
+        && (_snapshot != &studioVisible || typescape_session_is_awake());
     const bool previous = atomic_exchange_explicit(_snapshot, visible, memory_order_relaxed);
     if (_changed && previous != visible) _changed(visible);
 }

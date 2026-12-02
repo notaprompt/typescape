@@ -10,6 +10,45 @@ const base = { animation: 'still', speed: 0, palette: 'mono', seed: 53, title: '
 const frozenPhoto = scenes.validateScene({ ...base, kind: 'image', image: photo.data, renderMode: 'dither', density: 240 });
 const frozenField = scenes.validateScene({ ...base, kind: 'field', fieldStyle: 'ripple', interaction: 'pointer' });
 
+test('the Studio transport resumes still pictures, saved zero-speed photos and authored motion without changing their treatment', () => {
+  const app = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
+  const controls = app.slice(app.indexOf('function updatePauseControl('), app.indexOf('async function toggleFullscreen('));
+  const still = app.slice(app.indexOf('function isStillScene('), app.indexOf('function updateWallpaperActionLabel('));
+  const wing = { ...frozenPhoto, wingRig: 'luna' };
+  for (const [source, original, animation, speed] of [
+    [frozenPhoto, frozenPhoto, 'breathe', .6],
+    [{ ...frozenPhoto, animation: 'drift' }, frozenPhoto, 'drift', .6],
+    [{ ...frozenPhoto, speed: .35 }, { animation: 'drift', speed: 1 }, 'drift', .35],
+    [wing, { animation: 'wingbeat', speed: .8 }, 'wingbeat', .8],
+    [wing, wing, 'wingbeat', .6],
+    [frozenField, frozenField, 'drift', .6],
+  ]) {
+    const state = { scene: source, selected: 0, treatmentDefaults: [original], paused: false };
+    const nodes = new Map();
+    function byId(id) {
+      if (!nodes.has(id)) {
+        const attributes = new Map();
+        nodes.set(id, { getAttribute: key => attributes.get(key), setAttribute: (key,value) => attributes.set(key,value) });
+      }
+      return nodes.get(id);
+    }
+    let running = false;
+    const toggle = runInNewContext(`${still}\n${controls}\nupdatePauseControl(); togglePause;`, {
+      state, byId, DEFAULT_SCENE: scenes.DEFAULT_SCENE,
+      renderer: { start() { running = true; }, stop() { running = false; } },
+      updateScene: value => { state.scene = scenes.validateScene(value); }, renderVariants() {}, scheduleStudioDraft() {}, refreshAudioButtons() {},
+    });
+    assert.equal(byId('pause').getAttribute('aria-label'), 'Play animation');
+    toggle();
+    assert.equal(running, true);
+    assert.deepEqual(state.scene, { ...source, animation, speed });
+    assert.equal(byId('pause').getAttribute('aria-label'), 'Pause animation');
+    toggle();
+    assert.equal(running, false);
+    assert.deepEqual(state.scene, { ...source, animation, speed }, 'pausing keeps the resumed settings');
+  }
+});
+
 for (const [label, scene, edit, mode] of [
   ['photo', frozenPhoto, (next, previous, original) => scenes.editPhotoScene(next, previous, photo, original), 'breathe'],
   ['field', frozenField, scenes.editLocalScene, 'drift'],

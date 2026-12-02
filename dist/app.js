@@ -116,7 +116,7 @@ let audioForwarding;
 let audioState = { status: 'idle', source: null, name: '' };
 const QUIET_AUDIO = { bass: 0, mid: 0, high: 0, level: 0, beat: 0 };
 
-const PHOTO_RECIPE_INSTRUCTION = `Look at the attached photograph. Return JSON with exactly three treatments using the supplied schema. Keep the same subject and composition. Give each treatment a short title drawn from something visible. Choose a different print process for each: painted, ascii, dither, or creature (dense glyph print). Distinguish palettes and detail. Density is 40–140 for painted/ascii, 40–320 for dither/creature. Speed is 0–2; use 0.35 for subtle motion. Glow and grain are fractions from 0 to 1, e.g. 0.15, never percentages. When the user asks for motion, the first option must use drift or breathe with positive speed. These move the entire image gently; isolated objects cannot be animated. Keep atmosphere "none" unless snow, embers or glitter were explicitly requested. Preserve quiet areas. User direction: `;
+const PHOTO_RECIPE_INSTRUCTION = `Look at the attached photograph. Return JSON with exactly three treatments using the supplied schema. Keep the same subject and composition. Give each treatment a short title drawn from something visible. Set printProcess to the requested print: painted, ascii, dither (ordered pixels), braille (eight-dot glyphs), dots (halftone), or creature (dense mixed glyphs). Follow the user’s order and pair each named print with its requested palette. If unspecified, vary prints and palettes. Density is 40–140 for painted/ascii and 40–320 for the other processes. Speed is 0–2; use 0.35 for subtle motion. Glow and grain are fractions from 0 to 1, e.g. 0.15, never percentages. When the user asks for motion, the first option must use drift or breathe with positive speed. These move the entire image gently; isolated objects cannot be animated. Keep atmosphere "none" unless snow, embers or glitter were explicitly requested. Preserve quiet areas. User direction: `;
 
 const RECIPE_INSTRUCTION = `First decide whether this limited renderer can actually depict the main subject AND its requested motion. For a subject it cannot draw or animate, return {"fit":"needs_original_art","scenes":[]}. A generic landscape with a related title does not depict an independently moving subject. If the request fits, return {"fit":"supported","scenes":[...]} with exactly three recipes. Each object: {"kind":"coast|forest|city|space|mountains|field","fieldStyle":"donut|knot|mobius|ribbon|vortex|contour|ripple|wake","renderMode":"ascii|dither","animation":"still|drift","interaction":"ambient|pointer|music","palette":"miami|mint|amber|ice|mono|original","density":180,"speed":0.6,"glow":0.35,"seed":17,"subject":"knight|none","title":"short title"}. Choose actual allowed values, not pipe-separated strings. Fields support real 3D donut, trefoil knot and Möbius surfaces, plus abstract Ribbon/Vortex/Contour and reactive Ripple/Wake. Dither is only available for donut, knot and mobius fields; other recipes use ASCII. 3D drift is a seamless rotation loop; still freezes motion. fieldStyle applies only to fields. Start interaction ambient unless pointer or music was explicitly requested; music capture requires the user to choose a source later. Honor requested palette, speed, detail and still/loop. Density 40-140 for scenery or 40-320 for fields, speed 0-2, glow 0-1, seed integer 0-999999. Only the small generic knight is available as a scenery character. Only reinterpret an unsupported subject as an abstract form if the user explicitly asks for abstraction. You cannot draw arbitrary new objects, reconstruct 3D from photos, generate images, browse, or execute code. User concept: `;
 
@@ -2080,8 +2080,7 @@ async function saveSettings() {
 function updatePauseControl() {
   const control = byId('pause');
   const field = state.scene.kind === 'field';
-  const frozen = field && isStillScene(state.scene);
-  const stopped = state.paused || frozen;
+  const stopped = state.paused || isStillScene(state.scene);
   const mode = field && state.scene.interaction;
   const resume = byId('resumeReaction');
   resume.hidden = !stopped || !['pointer', 'music'].includes(mode);
@@ -2102,9 +2101,17 @@ function updatePauseControl() {
 }
 
 function togglePause() {
-  if (state.scene.kind === 'field' && isStillScene(state.scene)) {
+  if (isStillScene(state.scene)) {
+    const scene = state.scene;
+    const original = state.treatmentDefaults[state.selected];
+    let animation = scene.animation;
+    if (animation === 'still') {
+      if (original?.animation && original.animation !== 'still') animation = original.animation;
+      else if (scene.wingRig === 'luna') animation = 'wingbeat';
+      else animation = scene.kind === 'image' ? 'breathe' : 'drift';
+    }
     state.paused = false;
-    updateScene({ ...state.scene, animation: state.scene.animation === 'still' ? 'drift' : state.scene.animation, speed: state.scene.speed || DEFAULT_SCENE.speed });
+    updateScene({ ...scene, animation, speed: scene.speed || original?.speed || DEFAULT_SCENE.speed });
     renderVariants();
   } else {
     state.paused = !state.paused;
@@ -2822,6 +2829,7 @@ function bindStudioVisibility() {
     studioOccluded = !value;
     playroom?.setOccluded(studioOccluded);
     renderer.setOccluded(studioOccluded);
+    for (const preview of variantRenderers) preview.setOccluded(studioOccluded);
     libraryMotion?.player?.setOccluded(studioOccluded);
     libraryThumbnails?.setOccluded(studioOccluded);
   };

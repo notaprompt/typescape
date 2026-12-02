@@ -190,6 +190,25 @@ test('local vision schema constrains fractional controls even on models that ign
   assert.deepEqual(Object.keys(fields).sort(), [...list.items.required].sort());
 });
 
+test('each local vision print process selects one real renderer treatment', () => {
+  const formats = JSON.parse(readFileSync(new URL('../src-tauri/src/ollama-formats.json', import.meta.url)));
+  const schema = formats.treatments.properties.treatments.items;
+  const expected = {
+    ascii: ['ascii', 'mixed'], painted: ['painted', 'mixed'], dither: ['dither', 'mixed'],
+    braille: ['creature', 'braille'], dots: ['creature', 'dots'], creature: ['creature', 'mixed'],
+  };
+  assert.deepEqual([...schema.properties.printProcess.enum].sort(), Object.keys(expected).sort());
+  assert.ok(schema.required.includes('printProcess'));
+  assert.ok(!('charset' in schema.properties) && !('renderMode' in schema.properties));
+  for (const [process, settings] of Object.entries(expected)) {
+    const input = Array.from({length: 3}, () => ({printProcess: process, title: 'Signal Heron', palette: 'ice'}));
+    const scenes = parseAiPhotoTreatments(JSON.stringify({treatments: input}), photo);
+    assert.deepEqual(scenes.map(s => [s.renderMode, s.charset]), [settings, settings, settings]);
+    assert.ok(scenes.every(s => s.image === photo.data));
+  }
+  assert.throws(() => parseAiPhotoTreatments(JSON.stringify({treatments: Array(3).fill({printProcess: 'inkjet'})}), photo), /unsupported photo treatment/);
+});
+
 test('manual entry cannot buy from a known reference-only OpenRouter model without an image', async () => {
   const request = runInNewContext(app.slice(app.indexOf('async function requestAiArtwork('), app.indexOf('async function applySourceEdit(')) + '\nrequestAiArtwork', {
     invoke: () => { throw Error('Provider should not be contacted'); },
