@@ -1,5 +1,19 @@
 # What a wallpaper costs to draw
 
+## Browsing the Library, 0.1.24
+
+On a MacBook Pro with an M5 Pro and 48 GB of memory, opening the Library took a median of 133 ms to show a moving Last Service preview. The test used an isolated WebKit 26.5 session with a 1200 × 820 viewport. The editor was paused and one Library card played at a time.
+
+| State | Physical memory across four WebKit test processes |
+| --- | ---: |
+| Paused editor before browsing | 108 MiB |
+| Library playing Last Service | 136 MiB |
+| Editor 12 seconds after the 72nd open and close | 128.5 MiB |
+
+The last row comes from a repeat run with a cold baseline of 108.4 MiB. Across 72 cycles, the Library disposed of all 360 thumbnail renderers. Weak references showed that every tracked renderer and detached video had been collected after the final close. There were no remaining large thumbnail canvas buffers. The processes retained about 20 MiB above their starting footprint and used 0.03% of one CPU core after settling. These measurements cannot identify what WebKit retained internally.
+
+Separately, the installed Mac app with its Ripple editor visibly playing and desktop playback stopped measured 227.4 MiB of physical memory across Studio and its three WebKit processes. Over 14 seconds they averaged 21.6% of one CPU core.
+
 ## Studio with the screen locked, 0.1.22
 
 On a MacBook Pro with an M5 Pro and 48 GB of unified memory, freshly reopened Studio and its three WebKit processes used about **76.1 MiB of physical memory** with the screen locked and the desktop wallpaper player stopped. Together they averaged **0.06% of one CPU core** over 14.1 seconds.
