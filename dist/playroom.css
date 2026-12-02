@@ -1,0 +1,38 @@
+.playroom-page { margin: 0; background: #e8e8dd; }
+.playroom, dialog.playroom-dialog { color-scheme: light; background: #e8e8dd; color: #1b3027; }
+dialog.playroom-dialog { width: min(1080px, calc(100vw - 36px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 12px; overflow: auto; }
+.playroom { box-sizing: border-box; max-width: 1200px; margin: 0 auto; padding: clamp(16px, 3vw, 44px); font: 15px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; text-align: left; }
+.playroom *, .playroom *::before, .playroom *::after { box-sizing: border-box; }
+.playroom [hidden] { display: none !important; }
+.playroom .pr-head { position: static; display:flex; justify-content:space-between; align-items:center; height:auto; padding:0 0 18px; margin:0 0 22px; border:0; border-bottom:1px solid #a5ab9c; background:transparent; }
+.playroom .pr-wordmark { font-size:13px; font-weight:650; letter-spacing:.01em; }
+.playroom h1 { font: italic normal clamp(44px,6vw,76px)/.98 Georgia,serif; color:#1b3027; letter-spacing:-.065em; margin:7px 0 0; }
+.playroom .pr-layout { display:grid; grid-template-columns:minmax(0, 1fr) minmax(210px, 258px); align-items:start; gap:clamp(16px,3vw,36px); }
+.playroom .pr-modes, .playroom .pr-files, .playroom .pr-transport { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.playroom button { cursor:pointer; background:transparent; color:#1b3027; border:1px solid #9da79c; border-radius:4px; min-height:36px; padding:6px 12px; font:inherit; font-size:13px; font-weight:550; }
+.playroom button:hover { background:#d6dacd; color:#182b22; }
+.playroom button[aria-pressed="true"], .playroom [data-pr="save"] { background:#223b2d; color:#fbfaef; border-color:#223b2d; }
+.playroom :focus-visible { outline:3px solid #b65524; outline-offset:3px; }
+.playroom .pr-frame { margin-top:12px; background:#142e24; border:1px solid #38523f; border-radius:3px; overflow:hidden; }
+.playroom canvas { display:block; width:100%; height:auto; aspect-ratio:16/9; image-rendering:pixelated; touch-action:none; }
+.playroom canvas:focus-visible { outline-offset:-4px; }
+.playroom .pr-transport { margin-top:9px; }
+.playroom [data-pr="score"] { margin-right:auto; color:#273f30; font: 12px/1.4 ui-monospace,monospace; }
+.playroom .pr-transport button { border:0; padding:5px 7px; text-decoration:underline; text-underline-offset:3px; }
+.playroom p { margin:12px 0 0; color:#425447; font-size:14px; line-height:1.45; }
+.playroom .pr-desk { border-left:1px solid #b1b7a9; padding:3px 0 0 clamp(14px,2vw,25px); }
+.playroom h2, .playroom summary { font:600 18px/1.2 -apple-system,BlinkMacSystemFont,sans-serif; letter-spacing:-.025em; color:#1b3027; margin:0 0 14px; }
+.playroom label { display:block; margin:12px 0; color:#344b3b; font:550 13px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; }
+.playroom input, .playroom select, .playroom textarea { width:100%; display:block; margin:4px 0 0; border:1px solid #a2ac9d; border-radius:3px; background:#f4f4e9; color:#1b3027; padding:7px 9px; font:15px/1.4 -apple-system,BlinkMacSystemFont,sans-serif; }
+.playroom textarea { resize:vertical; min-height:65px; }
+.playroom .pr-pair { display:grid; grid-template-columns:48px 1fr; align-items:center; gap:15px; }
+.playroom input[type="color"] { height:30px; padding:1px; }
+.playroom input[type="range"] { accent-color:#345c42; height:30px; padding:0; }
+.playroom output { font:12px ui-monospace,monospace; }
+.playroom .pr-files { margin:5px 0 18px; }
+.playroom details { padding:14px 0 0; border:0; border-top:1px solid #b1b7a9; }
+.playroom summary { cursor:pointer; margin:0; }
+.playroom [data-pr="message"]:empty { display:none; }
+@media (max-width:760px) { .playroom .pr-layout { grid-template-columns:1fr; } .playroom .pr-desk { border:0; border-top:1px solid #b1b7a9; padding:16px 0 0; } .playroom button { min-height:40px; } .playroom .pr-head { margin-bottom:14px; } }
+
+.playroom .pr-apply { margin-top:14px; background:#223b2d; color:#fbfaef; }

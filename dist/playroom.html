@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Playroom · Typescape</title>
+<link rel="stylesheet" href="playroom.css">
+<script src="playroom-engine.js" defer></script>
+<script src="playroom-review.js" defer></script>
+<script src="playroom.js" defer></script>
+</head>
+<body class="playroom-page">
+<main class="playroom" data-playroom>
+  <header class="pr-head"><div><span class="pr-wordmark">Typescape</span><h1 id="pr-heading">Playroom</h1></div><button type="button" data-pr="close" hidden>Back to Library</button></header>
+  <div class="pr-layout">
+    <section class="pr-stage" aria-label="Interactive study">
+      <div class="pr-modes" role="group" aria-label="Choose a study">
+        <button type="button" data-mode="football" aria-pressed="true">Pixel football</button>
+        <button type="button" data-mode="ink" aria-pressed="false">Ink trail</button>
+        <button type="button" data-mode="rally" aria-pressed="false">Table tennis</button>
+      </div>
+      <div class="pr-frame"><canvas width="512" height="288" data-pr="canvas" tabindex="0" aria-label="Interactive playfield" aria-describedby="pr-instruction"></canvas></div>
+      <div class="pr-transport"><span data-pr="score" role="status"></span><button type="button" data-pr="pause">Pause</button><button type="button" data-pr="reset">Reset field</button></div>
+      <p id="pr-instruction" data-pr="instruction"></p>
+      <button type="button" class="pr-apply" data-pr="apply" hidden>Set live wallpaper</button>
+    </section>
+    <aside class="pr-desk" aria-label="Creator workbench">
+      <h2>Study settings</h2>
+      <label>Study name<input data-pr="title" type="text" required maxlength="80" autocomplete="off"></label>
+      <div class="pr-pair"><label>Ink<input data-pr="ink" type="color" value="#eec859"></label>
+      <label><span data-pr="paceLabel">Pace</span> <output data-pr="rate"></output><input data-pr="pace" type="range" min="0.5" max="2" step="0.01" value="1"></label></div>
+      <div class="pr-files"><button type="button" data-pr="save">Export study</button><button type="button" data-pr="open">Open file…</button>
+      <input type="file" data-pr="file" accept=".json,application/json" hidden></div>
+      <details data-pr="review"><summary>Human review</summary>
+        <label>Feedback<select data-pr="kind"><option value="bug">Bug</option><option value="wish">Wish</option><option value="design" selected>Design note</option><option value="approved">Ready to feature</option></select></label>
+        <label>Playtest notes<textarea data-pr="note" maxlength="2000" rows="3" placeholder="What did you try? What did you notice?"></textarea></label>
+        <button type="button" data-pr="return">Export review</button>
+        <p>The review includes the exact study settings. Send the file back to its creator.</p>
+      </details>
+      <p data-pr="message" role="status" aria-live="polite"></p>
+    </aside>
+  </div>
+</main>
+</body></html>

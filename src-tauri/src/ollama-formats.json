@@ -1,0 +1,262 @@
+{
+  "scenes": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "scenes"
+    ],
+    "properties": {
+      "scenes": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "palette": {
+              "type": "string",
+              "enum": [
+                "original",
+                "mono",
+                "ice",
+                "mint",
+                "amber",
+                "miami"
+              ]
+            },
+            "density": {
+              "type": "integer",
+              "minimum": 40,
+              "maximum": 320
+            },
+            "speed": {
+              "type": "number",
+              "enum": [
+                0,
+                0.2,
+                0.35,
+                0.5,
+                0.7,
+                1,
+                1.3,
+                1.6,
+                2
+              ]
+            },
+            "glow": {
+              "type": "number",
+              "enum": [
+                0,
+                0.05,
+                0.15,
+                0.3,
+                0.5,
+                0.7,
+                1
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "coast",
+                "forest",
+                "city",
+                "space",
+                "mountains",
+                "field"
+              ]
+            },
+            "fieldStyle": {
+              "type": "string",
+              "enum": [
+                "donut",
+                "knot",
+                "mobius",
+                "ribbon",
+                "vortex",
+                "contour",
+                "ripple",
+                "wake"
+              ]
+            },
+            "renderMode": {
+              "type": "string",
+              "enum": [
+                "ascii",
+                "dither"
+              ]
+            },
+            "animation": {
+              "type": "string",
+              "enum": [
+                "still",
+                "drift"
+              ]
+            },
+            "interaction": {
+              "type": "string",
+              "enum": [
+                "ambient",
+                "pointer",
+                "music"
+              ]
+            },
+            "subject": {
+              "type": "string",
+              "enum": [
+                "none",
+                "knight"
+              ]
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 999999
+            }
+          },
+          "required": [
+            "title",
+            "palette",
+            "density",
+            "speed",
+            "glow",
+            "kind",
+            "fieldStyle",
+            "renderMode",
+            "animation",
+            "interaction",
+            "subject",
+            "seed"
+          ]
+        }
+      }
+    }
+  },
+  "treatments": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "treatments"
+    ],
+    "properties": {
+      "treatments": {
+        "type": "array",
+        "minItems": 3,
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "palette": {
+              "type": "string",
+              "enum": [
+                "original",
+                "mono",
+                "ice",
+                "mint",
+                "amber",
+                "miami"
+              ]
+            },
+            "density": {
+              "type": "integer",
+              "minimum": 40,
+              "maximum": 320
+            },
+            "speed": {
+              "type": "number",
+              "enum": [
+                0,
+                0.2,
+                0.35,
+                0.5,
+                0.7,
+                1,
+                1.3,
+                1.6,
+                2
+              ]
+            },
+            "glow": {
+              "type": "number",
+              "enum": [
+                0,
+                0.05,
+                0.15,
+                0.3,
+                0.5,
+                0.7,
+                1
+              ]
+            },
+            "renderMode": {
+              "type": "string",
+              "enum": [
+                "painted",
+                "ascii",
+                "dither",
+                "creature"
+              ]
+            },
+            "animation": {
+              "type": "string",
+              "enum": [
+                "still",
+                "drift",
+                "breathe"
+              ]
+            },
+            "charset": {
+              "type": "string",
+              "enum": [
+                "mixed",
+                "braille",
+                "dots"
+              ]
+            },
+            "atmosphere": {
+              "type": "string",
+              "enum": [
+                "none",
+                "snow",
+                "embers",
+                "glitter"
+              ]
+            },
+            "grain": {
+              "type": "number",
+              "enum": [
+                0,
+                0.05,
+                0.15,
+                0.3,
+                0.5,
+                0.7,
+                1
+              ]
+            }
+          },
+          "required": [
+            "title",
+            "palette",
+            "density",
+            "speed",
+            "glow",
+            "renderMode",
+            "animation",
+            "charset",
+            "atmosphere",
+            "grain"
+          ]
+        }
+      }
+    }
+  }
+}

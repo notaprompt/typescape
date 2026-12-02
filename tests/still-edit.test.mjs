@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import * as scenes from '../dist/scene.js';
+
+const photo = { name: 'Print', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' };
+const base = { animation: 'still', speed: 0, palette: 'mono', seed: 53, title: 'Still print' };
+const frozenPhoto = scenes.validateScene({ ...base, kind: 'image', image: photo.data, renderMode: 'dither', density: 240 });
+const frozenField = scenes.validateScene({ ...base, kind: 'field', fieldStyle: 'ripple', interaction: 'pointer' });
+
+for (const [label, scene, edit, mode] of [
+  ['photo', frozenPhoto, (next, previous, original) => scenes.editPhotoScene(next, previous, photo, original), 'breathe'],
+  ['field', frozenField, scenes.editLocalScene, 'drift'],
+]) {
+  test(`an explicit source motion starts an imported zero-speed ${label}`, () => {
+    const source = scenes.scenePrompt(scene);
+    const next = edit(`${source}, ${mode}`, source, scene);
+    assert.deepEqual(next, { ...scene, animation: mode, speed: scenes.DEFAULT_SCENE.speed });
+    assert.equal(edit(`${source}, ${mode}, speed 0`, source, scene).speed, 0);
+    assert.equal(edit(source.replace(/\bstill\b/, mode), source, scene).speed, 0, 'explicit speed 0 in a fully revised prompt');
+    assert.equal(edit(`${source}, amber`, source, scene).speed, 0);
+    assert.equal(edit(`${source}, freeze`, source, scene).animation, 'still');
+    assert.equal(edit(`${source}, ${mode}`, source, { ...scene, speed: 1.3 }).speed, 1.3);
+  });
+}
+
+test('creating photo variations from a frozen source honors motion, explicit zero and still', () => {
+  const variants = prompt => scenes.localPhotoScenes(prompt, photo, frozenPhoto);
+  assert.ok(variants('breathe').every(scene => scene.speed === scenes.DEFAULT_SCENE.speed));
+  assert.ok(variants('breathe, speed 0').every(scene => scene.speed === 0));
+  assert.ok(variants('still').every(scene => scene.speed === 0 && scene.animation === 'still'));
+});
+
+test('Adjust motion uses the same transition while palette changes keep a still photo frozen', () => {
+  const source = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
+  const actual = source.slice(source.indexOf('function adjustTreatment('), source.indexOf('function selectVariant('));
+  const state = { scene: frozenPhoto };
+  const adjust = runInNewContext(actual+'\nadjustTreatment', { ...scenes, state, updateScene: scene => { state.scene = scene; } });
+  adjust({ palette: 'ice' });
+  assert.equal(state.scene.speed, 0);
+  adjust({ animation: 'breathe' });
+  assert.equal(state.scene.speed, scenes.DEFAULT_SCENE.speed);
+  adjust({ animation: 'still' });
+  assert.equal(state.scene.animation, 'still');
+  assert.equal(state.scene.speed, scenes.DEFAULT_SCENE.speed);
+});

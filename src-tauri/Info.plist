@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Typescape uses the microphone only when you choose Microphone, to animate your wallpaper from sound. Audio is analyzed locally and is not recorded or uploaded.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Typescape uses system audio when you choose System audio, to animate your wallpaper from music. Audio is analyzed on this Mac and is not saved or uploaded.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Typescape uses system audio only when you choose System audio, including sound playing through headphones. It receives no screen frames and does not record or upload audio.</string>
+</dict></plist>

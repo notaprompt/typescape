@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101214">
+  <meta name="description" content="Create, animate and export personal wallpapers with an optional ASCII filter.">
+  <title>Typescape</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23111312'/%3E%3Cpath d='M16 18h32v8H36v26h-8V26H16z' fill='%23b7d29b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="playroom.css">
+  <script src="startup-navigation.js"></script>
+</head>
+<body>
+<svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6M16 14v6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+</defs></svg>
+<div id="studio">
+<header class="topbar">
+<a class="brand" href="./" aria-label="Typescape home"><span class="brandmark" aria-hidden="true">t/</span>typescape</a>
+<nav class="header-actions" aria-label="Studio"><button id="newScene" class="text-button" data-action="new-scene">New</button><button id="libraryButton" class="secondary" data-action="open-library">Library</button><button id="aiSettingsButton" type="button" class="ai-settings-button" data-action="open-ai-settings" aria-label="Bring your own AI, open AI settings" aria-controls="settingsDialog" aria-haspopup="dialog" title="Bring your own AI"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m13 6 3-3m1 7 3-3M8 5l11 11m-9-9-4 4a4.3 4.3 0 0 0 6 6l4-4M7 17l-4 4"/></svg><span>AI</span></button><button class="aboutButton icon-button" aria-label="About Typescape" title="About Typescape"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></svg></button></nav>
+</header>
+<main><h1 class="sr-only">Wallpaper studio</h1><div id="studioPanel" class="workspace" data-tuning="false">
+<section class="preview-column" aria-label="Wallpaper preview">
+<div class="preview-toolbar"><div class="scene-heading"><h2 id="sceneTitle">Donut</h2><div id="sceneCredit" class="creator-credit" hidden></div></div><div class="preview-actions"><button id="editSource" class="text-button" data-action="edit-source">Edit source</button><button id="tuneButton" class="secondary" aria-controls="inspector" aria-expanded="false" data-action="toggle-adjustments">Adjust</button>
+          <button id="desktopToggle" class="icon-button" aria-label="Desktop preview" aria-controls="previewSurface" aria-pressed="false" title="Desktop preview"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg></button>
+          <button id="pause" class="icon-button" aria-label="Pause animation" aria-pressed="false" title="Pause animation"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button id="fullscreen" class="icon-button" aria-label="Fullscreen preview" title="Fullscreen preview"><svg class="icon" aria-hidden="true"><use href="#i-fullscreen"/></svg></button>
+        </div></div>
+<div id="previewStage" class="preview-stage"><div id="previewSurface" class="preview-surface">
+          <canvas id="mainCanvas" tabindex="0" aria-label="Wallpaper preview. In Pointer mode, move, click or press Enter to disturb the scene."></canvas>
+          <div id="desktopOverlay" class="desktop-overlay" aria-hidden="true" hidden><div class="mac-menu">Finder <span>File &nbsp; Edit &nbsp; View</span></div><div class="desktop-folder"><svg class="icon" aria-hidden="true"><use href="#i-photo"/></svg><span>Photos</span></div><div class="dock"><span></span><span></span><span></span><span></span><span></span></div></div>
+        </div></div>
+<div class="playback-bar" aria-label="Playback"><div id="reactionControl" class="reaction-control" hidden><label class="sr-only" for="reaction">React</label><select hidden tabindex="-1" id="reaction"><option value="ambient">Off</option><option value="pointer">Pointer</option><option value="music">Music</option></select><div class="segments" role="group" aria-label="React"><button type="button" data-reaction="ambient" aria-pressed="true">Off</button><button type="button" data-reaction="pointer" aria-pressed="false">Pointer</button><button type="button" data-reaction="music" aria-pressed="false">Music</button></div></div><button id="resumeReaction" type="button" class="secondary" hidden>Play to react</button><div id="speedControl" class="speed-control"><label for="speed">Speed <output id="speedOut" for="speed">0.6×</output></label><input id="speed" type="range" min="0" max="2" step="0.01" value="0.6"></div><button id="growl" class="secondary" data-action="trigger-growl" hidden>Growl</button><button id="disturb" class="secondary" data-action="trigger-impulse" hidden>Disturb</button><button type="button" id="studioCatReference" class="text-button" hidden>Walking reference</button><div id="musicControl" class="music-control" hidden>
+            <div class="audio-sources"><button id="systemAudio" type="button">Share tab audio</button><button id="microphoneAudio" type="button">Microphone</button><button id="openAudio" type="button">Open audio</button></div>
+            <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" hidden>
+            <div id="audioStatus" class="audio-status" role="status" hidden><span id="audioName"></span><button id="audioPlay" type="button" hidden>Pause</button><button id="audioStop" type="button">Stop</button></div>
+            <meter id="audioLevel" min="0" max="1" value="0" aria-label="Audio level" hidden></meter>
+            <p id="systemAudioDisclosure" class="audio-disclosure" hidden>macOS 14.2 and later request System Audio Recording. Earlier versions may ask for Screen &amp; System Audio Recording. Typescape receives only audio, and it stays on your Mac.</p>
+          </div></div>
+<div class="variation-panel">
+  <div id="artworkComparison" class="artwork-comparison" hidden>
+    <div id="artworkOptions" class="artwork-options" role="group" aria-label="Generated images" hidden></div>
+    <button id="tryAnotherArtwork" class="text-button" type="button">Try another image…</button>
+  </div>
+  <div id="variations" class="variations" role="group" aria-label="Variations"></div>
+</div>
+<div class="bottom-actions"><button id="save" class="text-button save-button" aria-pressed="false" data-action="save-scene">Save</button><button id="updateSaved" class="secondary" data-action="update-saved-scene" hidden>Update saved</button><button id="exportButton" class="primary">Export</button><button id="stopNative" class="secondary" hidden>Stop live wallpaper</button><button id="applyNative" class="primary" data-action="apply-wallpaper" hidden>Set wallpaper</button></div>
+</section>
+<aside id="inspector" class="inspector" aria-label="Adjustments" hidden><div class="inspector-head"><h2>Adjust</h2><button id="closeInspector" class="icon-button" aria-label="Close adjustments"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div><div class="controls">
+          <div id="fieldControl" class="field" hidden><label for="fieldStyle">Form</label><select id="fieldStyle"><option value="donut">Donut</option><option value="knot">Trefoil</option><option value="mobius">Möbius</option><option value="ripple">Ripple</option><option value="wake">Wake</option><option value="ribbon">Ribbon</option><option value="vortex">Vortex</option><option value="contour">Contour</option></select></div>
+          <div id="renderControl" class="field"><label for="renderMode">Render</label><select id="renderMode"><option value="creature">Creature</option><option value="painted">Painted</option><option value="ascii" selected>ASCII</option><option value="dither">Dither</option></select></div>
+          <div id="charsetControl" class="field"><label for="charset">Characters</label><select id="charset"><option value="mixed">Mixed</option><option value="braille">Braille</option><option value="dots">Dots</option></select></div>
+          <fieldset class="photo-framing" id="photoFraming" hidden>
+            <legend>Framing</legend>
+            <div class="field"><label for="frameZoom">Zoom <output id="frameZoomOut" for="frameZoom">1×</output></label><input id="frameZoom" type="range" min="1" max="2.5" step="0.05" value="1"></div>
+            <div class="field"><label for="frameHorizontal">Horizontal</label><input id="frameHorizontal" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+            <div class="field"><label for="frameVertical">Vertical</label><input id="frameVertical" type="range" min="0" max="1" step="0.01" value="0.5"></div>
+          </fieldset>
+          <fieldset class="palette-field"><legend>Palette</legend><div class="palettes">
+            <button type="button" data-palette="original" aria-label="Original palette" class="palette" style="--swatch:conic-gradient(#b57465,#c7b77d,#7faaa2,#8585ab,#b57465)"></button>
+            <button type="button" data-palette="miami" aria-label="Miami palette" class="palette selected" style="--swatch:linear-gradient(135deg,#df85b2 48%,#84b8ce 50%)"></button>
+            <button type="button" data-palette="mint" aria-label="Mint palette" class="palette" style="--swatch:linear-gradient(135deg,#bed29a 48%,#5e8d77 50%)"></button>
+            <button type="button" data-palette="amber" aria-label="Amber palette" class="palette" style="--swatch:linear-gradient(135deg,#dec18d 48%,#a77650 50%)"></button>
+            <button type="button" data-palette="ice" aria-label="Ice palette" class="palette" style="--swatch:linear-gradient(135deg,#c4d6df 48%,#74889c 50%)"></button>
+            <button type="button" data-palette="mono" aria-label="Mono palette" class="palette" style="--swatch:linear-gradient(135deg,#d0d0ca 48%,#717772 50%)"></button>
+          </div></fieldset>
+          <div id="densityControl" class="field"><label for="density">Detail <output id="densityOut" for="density">100</output></label><input id="density" type="range" min="40" max="140" value="100"></div>
+          <div id="grainControl" class="field" hidden><label for="grain">Grain <output id="grainOut" for="grain">30%</output></label><input id="grain" type="range" min="0" max="1" step="0.05" value="0.3"></div>
+          <div id="animationControl" class="field"><label for="animation">Motion</label><select id="animation"><option value="still">Still</option><option value="drift">Drift</option><option value="breathe">Breathe</option><option value="growl">Growl</option><option value="wingbeat" hidden>Wingbeat</option></select></div>
+          <div id="atmosphereControl" class="field"><label for="atmosphere">Atmosphere</label><select id="atmosphere"><option value="none">None</option><option value="snow">Snow</option><option value="embers">Embers</option><option value="glitter">Glitter</option></select></div>
+
+
+
+          <label class="switch-row" for="glow"><span>Glow</span><input id="glow" type="checkbox" role="switch" checked><span class="toggle" aria-hidden="true"></span></label>
+          <button id="resetControls" class="text-button reset">Reset</button>
+        </div></aside>
+</div></main>
+</div>
+<dialog id="createDialog" aria-labelledby="createTitle"><div class="modal-head"><h2 id="createTitle">Create wallpaper</h2><button class="close icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+<div class="tabs" role="tablist" aria-label="Source">
+          <button id="imagineTab" role="tab" aria-selected="true" aria-controls="imaginePanel" tabindex="0" class="selected">Scene</button>
+          <button id="photoTab" role="tab" aria-selected="false" aria-controls="photoPanel" tabindex="-1">Photo</button>
+        </div>
+<div id="imaginePanel" role="tabpanel" aria-labelledby="imagineTab"><div id="promptField">
+          <label class="sr-only" for="prompt">Describe your wallpaper</label>
+          <textarea id="prompt" maxlength="1500" rows="3" placeholder="A chrome 3D knot, slow loop, reacts to my pointer…">A chrome 3D donut, slow loop, fine detail</textarea>
+          <div class="prompt-tools">
+            <button id="attachPhoto" class="text-button" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Attach photo</button>
+            <button id="suggestPrompt" class="text-button" type="button" aria-pressed="false" aria-describedby="suggestPromptDisclosure" hidden><span class="toggle" aria-hidden="true"></span>Live AI suggestions</button>
+          </div>
+          <p id="suggestPromptDisclosure" class="prompt-disclosure" hidden></p>
+          <div id="promptSuggestions" class="prompt-suggestions" role="group" aria-label="Add a prompt detail" hidden></div>
+          <p id="promptSuggestionStatus" class="prompt-disclosure" role="status" hidden></p>
+        </div></div>
+<div id="photoPanel" role="tabpanel" aria-labelledby="photoTab" hidden>
+          <input type="file" id="photoFile" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" hidden>
+          <button class="dropzone" id="uploadButton" aria-label="Choose a photo, JPG, PNG, WebP, HEIC or HEIF up to 12 MB"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add photo</span></button>
+          <div class="photo-loaded" id="photoLoaded" hidden><img id="photoThumb" alt="Selected photo"><div><strong id="photoName"></strong><button id="replacePhoto" class="text-button">Replace</button> <button id="removePhoto" class="text-button" type="button">Remove</button></div></div>
+          <details id="expressionPhotos" class="expression-photos" hidden>
+            <summary>Expression photos <span id="expressionCount"></span></summary>
+            <div class="expression-slots">
+              <div class="expression-slot">
+                <img id="snarlThumb" alt="" hidden>
+                <div><strong>Snarl</strong><div><button type="button" class="text-button" id="chooseSnarl" aria-label="Add Snarl photo">Add</button><button type="button" class="text-button" id="removeSnarl" aria-label="Remove Snarl photo" hidden>Remove</button></div></div>
+              </div>
+              <div class="expression-slot">
+                <img id="growlThumb" alt="" hidden>
+                <div><strong>Growl</strong><div><button type="button" class="text-button" id="chooseGrowl" aria-label="Add Growl photo">Add</button><button type="button" class="text-button" id="removeGrowl" aria-label="Remove Growl photo" hidden>Remove</button></div></div>
+              </div>
+            </div>
+            <p id="expressionHelp" role="status"></p>
+            <input type="file" id="expressionFile" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" hidden>
+          </details>
+        </div>
+<div id="referenceAction" class="reference-action" hidden>
+  <p id="referenceDisclosure" class="disclosure"></p>
+  <button id="generateReference" class="secondary" aria-describedby="referenceDisclosure">Generate from reference</button>
+</div>
+<p id="artworkPromptDisclosure" class="disclosure" hidden></p>
+<div class="create-actions"><button id="settingsButton" class="connection" aria-label="AI settings"><span id="connectionLabel">Local</span><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button><button id="generate" class="primary generate"><span id="generateLabel">Create</span></button></div>
+</dialog>
+<dialog id="libraryDialog" class="library-dialog" aria-labelledby="libraryTitle"><div class="modal-head"><h2 id="libraryTitle">Library</h2><button id="openPlayroom" class="text-button" type="button">Playroom</button><button class="close icon-button" aria-label="Close Library"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+<div class="library-tabs" role="tablist" aria-label="Library"><button id="presetTab" role="tab" aria-selected="true" aria-controls="starterSection">Presets</button><button id="collectionTab" role="tab" aria-selected="false" aria-controls="collectionPanel" tabindex="-1">Saved <span id="collectionCount">0</span></button></div>
+<section class="starter-section" id="starterSection" role="tabpanel" aria-labelledby="presetTab"><div id="starterGrid" class="starter-grid"></div></section>
+<section id="collectionPanel" aria-label="Saved wallpapers" role="tabpanel" aria-labelledby="collectionTab" hidden>
+  <button type="button" id="saveLiveWallpaper" class="secondary" hidden>Save live wallpaper</button>
+  <div id="savedSearch" class="saved-search" hidden>
+    <label for="savedQuery" class="sr-only">Search saved wallpapers</label>
+    <input id="savedQuery" type="search" placeholder="Search saved wallpapers" aria-controls="collectionGrid" autocomplete="off" spellcheck="false">
+    <button id="clearSavedSearch" type="button" class="text-button" aria-label="Clear search" hidden>Clear</button>
+  </div>
+  <p id="savedSearchStatus" class="sr-only" role="status"></p>
+  <div id="collectionGrid" class="collection-grid"></div>
+  <div id="emptyCollection" class="empty"><h2>No saved wallpapers</h2><button id="emptyCreate" class="primary">Browse presets</button></div>
+  <p id="noSavedMatches" class="empty no-saved-matches" hidden>No saved wallpapers match.</p>
+</section>
+<footer class="library-footer"><button class="aboutButton text-button">About</button><button id="importScene" class="text-button" title="Import a scene, scene pack, or Library backup">Import</button><button id="backupLibrary" type="button" class="text-button" disabled>Back up Saved</button><a id="sourceDownload" href="https://github.com/notaprompt/typescape" target="_blank" rel="noopener noreferrer">Source</a><input type="file" id="sceneFile" accept="application/json,.json,.typescape-pack,.typescape-library" hidden></footer>
+</dialog>
+<dialog id="liveStudyDialog" aria-labelledby="liveStudyTitle">
+  <div class="modal-head"><h2 id="liveStudyTitle">Export live Playroom study</h2></div>
+  <p id="liveStudyName"></p>
+  <form method="dialog" class="rename-actions"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="export">Export study file</button></form>
+</dialog>
+<dialog id="playroomDialog" class="playroom-dialog" aria-label="Playroom"></dialog>
+<dialog id="libraryMotionDialog" aria-labelledby="libraryMotionTitle">
+  <div class="modal-head"><h2 id="libraryMotionTitle"></h2><button type="button" class="close icon-button" aria-label="Close motion preview" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="library-motion-stage"><canvas id="libraryMotionCanvas" aria-hidden="true"></canvas><p id="libraryMotionStatus" role="status" hidden></p></div>
+  <div class="library-motion-actions">
+    <p id="libraryMotionHint" hidden></p>
+    <button type="button" id="libraryCatReference" class="text-button" hidden>Walking reference</button>
+    <button type="button" id="libraryMotionPause" class="secondary" disabled>Pause</button>
+    <button type="button" id="libraryMotionOpen" class="primary" disabled>Open in Studio</button>
+  </div>
+</dialog>
+<dialog id="catReferenceDialog" aria-labelledby="catReferenceTitle">
+  <div class="modal-head"><h2 id="catReferenceTitle">Walking reference</h2><button type="button" class="close icon-button" aria-label="Close walking reference" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <img id="catReferenceImage" alt="Three side views of a walking cat by Eadweard Muybridge and a rear-view photograph by Rosana Prada.">
+  <p>Eadweard Muybridge, <i>Animal Locomotion</i>, plate 716, 1887. William A. Clark Fund, National Gallery of Art. Public domain. Rear view by Rosana Prada, <i>Mine, this snow is all mine!!</i> (2007), cropped, CC BY 2.0.</p>
+</dialog>
+<dialog id="renameDialog" aria-labelledby="renameTitle">
+  <div class="modal-head"><h2 id="renameTitle">Rename wallpaper</h2></div>
+  <form id="renameForm" method="dialog">
+    <div class="field"><label for="renameName">Name</label><input id="renameName" type="text" maxlength="70" autocomplete="off" required></div>
+    <div class="rename-actions"><button id="renameCancel" class="close secondary" type="button">Cancel</button><button id="renameApply" class="primary" type="submit">Rename</button></div>
+  </form>
+</dialog>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+  <div class="modal-head"><h2 id="settingsTitle">AI settings</h2><button class="close icon-button" aria-label="Close AI settings"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p class="disclosure">Bring your own AI for prompts and reference photos. Use Ollama on your Mac or a provider with your own API key.</p>
+  <div class="field"><label for="provider">Engine</label><select id="provider"><option value="local">Local · no AI</option><option value="openai-image">OpenAI · Generate artwork</option><option value="openrouter">OpenRouter · Scene recipes</option><option value="openrouter-image">OpenRouter · Generate artwork</option><option value="ollama">Ollama</option></select></div>
+  <div id="providerFields" hidden>
+    <div id="modelField" class="field"><label for="model">Model ID</label><input id="model" type="text" placeholder="Provider/model" autocomplete="off"></div>
+    <div id="keyField" class="field"><label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off"></div>
+    <div id="imageModelCatalog" hidden>
+      <button id="loadImageModels" class="secondary" type="button">Browse image models</button>
+      <p id="imageModelStatus" class="disclosure" role="status"></p>
+      <div id="imageModelChoice" class="field" hidden><label for="imageModels">OpenRouter image models</label><select id="imageModels"></select></div>
+    </div>
+    <p id="providerNote" class="disclosure"></p>
+  </div>
+  <button id="saveSettings" class="primary full">Connect</button>
+</dialog>
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+  <div class="modal-head"><h2 id="exportTitle">Export</h2><button class="close icon-button" aria-label="Close export options"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="export-options">
+    <div id="wallpaperDisplayField" class="field" hidden><label for="wallpaperDisplay">Wallpaper display</label><select id="wallpaperDisplay"><option value="main">Main display</option><option value="builtin">Built-in Mac display</option></select><small id="wallpaperDisplayHint" hidden>Stop playback to change displays.</small></div>
+    <button id="setStillWallpaper" type="button" data-action="set-still-wallpaper" hidden>Set macOS still wallpaper</button>
+    <button id="matchMenuBar" type="button" data-action="match-menu-bar" aria-describedby="matchMenuBarNote" hidden>Match menu bar to live wallpaper</button>
+    <label id="followMenuBarSetting" class="recovery-option" hidden><input id="followMenuBar" type="checkbox" aria-describedby="matchMenuBarNote"> Match the menu bar each time I set a live wallpaper</label>
+    <p id="matchMenuBarNote" class="prompt-disclosure" hidden>Sets a frame from the live scene as your desktop picture. Automatic matching also updates each Space you visit on the selected display. The picture stays after playback stops.</p>
+    <button id="exportPng">PNG</button><button id="exportVideo">Video · 8 seconds</button><button id="exportLoopVideo" hidden>Full cycle</button><button id="exportGif" aria-haspopup="dialog">GIF maker</button><button id="cancelVideo" hidden>Cancel export</button><button id="exportHtml">Animated HTML</button><button id="exportScene">Scene JSON</button><button id="exportScenePack">Scene pack · 3 variations</button>
+  </div>
+</dialog>
+<dialog id="gifDialog" aria-labelledby="gifTitle">
+  <div class="modal-head"><h2 id="gifTitle">GIF maker</h2><button class="close icon-button" aria-label="Close GIF maker"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <figure class="gif-preview">
+    <div class="gif-image"><canvas id="gifCover" role="img" aria-label="Current Studio frame"></canvas><img id="gifResult" alt="Encoded GIF preview" hidden></div>
+    <figcaption><span id="gifPreviewLabel"></span><button id="gifPlayback" class="text-button" type="button" hidden>Pause preview</button></figcaption>
+  </figure>
+  <div class="gif-settings">
+    <label>Longest edge<select id="gifSize"><option value="360">360 px</option><option value="540" selected>540 px</option><option value="720">720 px</option></select></label>
+    <label>Length<select id="gifLength"><option value="2">2 seconds</option><option value="4" selected>4 seconds</option><option value="8">8 seconds</option><option id="gifFull" value="full">Full cycle</option><option id="gifStatic" value="still" hidden>Single frame</option></select></label>
+  </div>
+  <p id="gifDetails" class="gif-details"></p>
+  <progress id="gifProgress" max="1" value="0" aria-label="GIF encoding progress" hidden></progress>
+  <p id="gifStatus" class="gif-status" role="status"></p>
+  <div class="gif-actions"><button id="gifCancel" type="button" class="secondary" hidden>Cancel</button><button id="gifMake" type="button" class="primary">Make GIF</button><a id="gifSave" class="primary" download hidden>Download GIF</a></div>
+</dialog>
+<dialog id="aboutDialog" aria-labelledby="aboutTitle">
+  <div class="modal-head"><h2 id="aboutTitle">Typescape</h2><button class="close icon-button" aria-label="Close about Typescape"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <dl class="about-details">
+    <dt>Included</dt><dd>The full Library, editing, saving and exports come with Studio. No Typescape account or subscription.</dd>
+    <dt>Local files</dt><dd>Photo editing, saved scenes and exports work offline.<label class="recovery-option"><input id="rememberStudio" type="checkbox" checked> Remember the current edit on this device</label><small class="recovery-note">Turning this off clears the recovery draft.</small></dd>
+    <dt>AI</dt><dd>Optional generation sends your prompt to the provider you choose. Generate from reference also sends the selected photo to that provider.</dd>
+    <dt>Audio</dt><dd>Music starts listening when you choose an input. System audio requests audio-only access on macOS 14.2 and later. Earlier versions may show Screen &amp; System Audio Recording. Audio stays on this device.</dd>
+    <dt>Pointer</dt><dd>Live Pointer uses the current cursor position locally. It needs no Input Monitoring permission.</dd>
+    <dt>Mac playback</dt><dd>Typescape never starts at login. Closing the studio keeps live wallpaper and any active Music input running. Use the Typescape icon in the menu bar to stop both or reopen the studio. Motion pauses during Low Power Mode, Reduce Motion, and sleep. A macOS still wallpaper stays on your desktop after you quit.</dd>
+    <dt>Code</dt><dd>Original 3D and dither renderers, with ASCII techniques informed by credited references. <a href="licenses/THIRD_PARTY.txt" target="_blank" rel="noopener">Credits</a></dd>
+  </dl>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

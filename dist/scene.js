@@ -1,0 +1,425 @@
+export const DEFAULT_SCENE = {kind:'coast',palette:'miami',density:100,speed:0.6,glow:0.35,seed:17,subject:'knight',title:'Midnight in Miami',renderMode:'ascii',grain:.25,preserveAccent:true};
+export const KINDS=['coast','forest','city','space','mountains','image','field'];
+export const PALETTES=['miami','mint','amber','ice','mono','original'];
+export const SCULPTURE_STYLES=['donut','knot','mobius'];
+export const FIELD_STYLES=[...SCULPTURE_STYLES,'ribbon','vortex','contour','ripple','wake'];
+// Horizontal position, vertical position, and zoom within a full-bleed crop.
+export const CENTERED_FRAMING = Object.freeze([0.5, 0.5, 1]);
+export const MAX_SCENE_ART_LENGTH = 4_000_000;
+export const boundedPrompt = value => typeof value === 'string' ? value.slice(0, 1500) : '';
+// Older records use an empty string for an unrecorded prompt. Null records a deliberate clear.
+export const storedSourcePrompt = value => value === null ? null : boundedPrompt(value);
+const number = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value)
+  ? Math.min(max, Math.max(min, value)) : fallback;
+export const embeddedImage = value => typeof value === 'string' && value.length <= MAX_SCENE_ART_LENGTH
+  && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+
+function validatedCreatorCredit(value) {
+  if (value === undefined) return undefined;
+  const controls = /[\u0000-\u001f\u007f]/u;
+  if (!value || typeof value !== 'object' || Array.isArray(value) || typeof value.name !== 'string' ||
+      !value.name.trim() || value.name.length > 80 || controls.test(value.name)) {
+    throw Error('A creator credit needs a name of 1–80 characters.');
+  }
+  const name = value.name.trim();
+  if (value.url === undefined) return { name };
+  const input = value.url;
+  if (typeof input === 'string' && input.length <= 2048 && !controls.test(input) && /^https?:\/\//i.test(input.trim())) {
+    let url;
+    try { url = new URL(input.trim()); } catch { /* Report the same invalid-link error below. */ }
+    if (url?.hostname && !url.username && !url.password && url.href.length <= 2048) return { name, url: url.href };
+  }
+  throw Error('A creator credit link must be a complete HTTP or HTTPS URL without login details.');
+}
+
+function sameSceneValue(left, right) {
+  return left === right || Array.isArray(left) && Array.isArray(right) && left.length === right.length
+    && left.every((value, index) => sameSceneValue(value, right[index]));
+}
+
+export function sameScene(left, right) {
+  if (!left || !right) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => Object.hasOwn(right, key) && (
+    key === 'creatorCredit' ? left[key]?.name === right[key]?.name && left[key]?.url === right[key]?.url
+      : sameSceneValue(left[key], right[key])
+  ));
+}
+
+export function validateScene(value, { allowImage = true } = {}) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('This file does not contain a scene.');
+  if (!KINDS.includes(value.kind)) throw Error('Unsupported scene type. Choose a Typescape scene file.');
+  const creatorCredit = validatedCreatorCredit(value.creatorCredit);
+  let image;
+  let frames = [];
+  if (value.kind === 'image') {
+    if (!allowImage) throw Error('AI can plan landscapes, not image assets.');
+    if (!embeddedImage(value.image)) throw Error('The scene needs a valid embedded PNG, JPEG or WebP.');
+    image = value.image;
+    if (value.frames !== undefined) {
+      if (!Array.isArray(value.frames) || value.frames.length > 2 || !value.frames.every(embeddedImage)) {
+        throw Error('Animation frames must be embedded PNG, JPEG or WebP images.');
+      }
+      frames = [...value.frames];
+    }
+    if (image.length + frames.reduce((size, frame) => size + frame.length, 0) > MAX_SCENE_ART_LENGTH) {
+      throw Error('The combined scene images must be smaller than 4 MB.');
+    }
+  }
+  const fieldStyle = FIELD_STYLES.includes(value.fieldStyle) ? value.fieldStyle : 'ribbon';
+  const canDither = value.kind === 'image' || value.kind === 'field' && SCULPTURE_STYLES.includes(fieldStyle);
+  const renderMode = value.renderMode === 'dither' && canDither ? 'dither' : value.renderMode === 'creature' && value.kind !== 'field' ? 'creature'
+    : value.kind === 'image' && value.renderMode === 'painted' ? 'painted' : 'ascii';
+  const wingRig = image && value.wingRig === 'luna' ? value.wingRig : undefined;
+  const artMotion = image && ['hollow-current', 'last-service', 'argent-reach', 'herbarium', 'delay-line', 'courtyard-cat', 'atlas-spiral', 'torii-flurry', 'lantern-light', 'reef-pulse', 'sky-stair', 'card-glint', 'vinyl-reflection', 'vinyl-collar'].includes(value.artMotion)
+    ? value.artMotion : undefined;
+  const requestedAnimation = ['still', 'drift', 'breathe', 'growl', 'wingbeat'].includes(value.animation) ? value.animation : 'drift';
+  const unsupportedMotion = requestedAnimation === 'growl' && frames.length !== 2 || requestedAnimation === 'wingbeat' && !wingRig;
+  const animation = unsupportedMotion ? 'breathe' : requestedAnimation;
+  const framing = image && Array.isArray(value.framing) && value.framing.length === 3 && [...value.framing].every(Number.isFinite)
+    ? value.framing.map((part, i) => i === 2 ? number(part, 1, 1, 2.5) : number(part, 0.5, 0, 1))
+    : CENTERED_FRAMING;
+  return {
+    renderMode, animation, frames,
+    fieldStyle,
+    interaction: ['pointer', 'music'].includes(value.interaction) ? value.interaction : 'ambient',
+    charset: ['braille', 'dots'].includes(value.charset) ? value.charset : 'mixed',
+    atmosphere: value.kind !== 'field' && ['snow', 'embers', 'glitter'].includes(value.atmosphere) ? value.atmosphere : 'none',
+    grain: number(value.grain, .25, 0, 1),
+    preserveAccent: value.preserveAccent !== false,
+    eyePoints: value.kind === 'image' && Array.isArray(value.eyePoints)
+      ? value.eyePoints.slice(0, 12).filter(p => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)).map(p => [...p]) : [],
+    kind: value.kind,
+    palette: PALETTES.includes(value.palette) ? value.palette : 'miami',
+    density: number(value.density, renderMode === 'creature' || renderMode === 'dither' || value.kind === 'field' ? 180 : 100, 40, renderMode === 'creature' || renderMode === 'dither' || value.kind === 'field' ? 320 : 140),
+    speed: number(value.speed, .6, 0, 2),
+    glow: number(value.glow, .35, 0, 1),
+    seed: Math.floor(number(value.seed, 17, 0, 999999)),
+    subject: value.subject === 'knight' ? 'knight' : 'none',
+    title: typeof value.title === 'string' ? value.title.trim().slice(0, 70) || 'Untitled world' : 'Untitled world',
+    ...(creatorCredit ? { creatorCredit } : {}),
+    ...(image ? { image } : {}),
+    ...(wingRig ? { wingRig } : {}),
+    ...(artMotion ? { artMotion } : {}),
+    ...(framing.some((part, i) => part !== CENTERED_FRAMING[i]) ? { framing } : {}),
+  };
+}
+function aiRecipeList(text, key) {
+ const clean=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+ let data;try{data=JSON.parse(clean);}catch{throw Error('The model did not return a valid scene recipe. Try again or choose another model.');}
+ const values=Array.isArray(data)?data:data?.[key];
+ if(!Array.isArray(values)||values.length!==3)throw Error('The model must return exactly three scene recipes.');
+ return values;
+}
+export function parseAiScenes(text){
+ return aiRecipeList(text,'scenes').map(s=>validateScene({...s,creatorCredit:undefined},{allowImage:false}));
+}
+export function parseAiPhotoTreatments(text, photo) {
+ if (!embeddedImage(photo?.data)) throw Error('Choose a photo before planning treatments.');
+ const scenes = aiRecipeList(text,'treatments').map(treatment => {
+  if (!treatment || !['painted','ascii','dither','creature'].includes(treatment.renderMode)) {
+   throw Error('The model returned an unsupported photo treatment.');
+  }
+  const {title, renderMode, palette, density, charset, animation, speed, glow, grain, atmosphere} = treatment;
+  return validateScene({kind:'image', image:photo.data, creatorCredit:photo.creatorCredit, title, renderMode, palette, density, charset,
+   animation, speed, glow, grain, atmosphere, subject:'none', interaction:'ambient', preserveAccent:true});
+ });
+ const names = scenes.map(scene => scene.title.toLowerCase());
+ const reserved = new Set(names);
+ return scenes.map((scene, index) => {
+  const name = names[index];
+  if (names.indexOf(name) === names.lastIndexOf(name)) return scene;
+  const treatment = photoDisplayTreatment(scene);
+  let title = photoTitle(scene.title, treatment);
+  for (let number = 2; reserved.has(title.toLowerCase()); number++) {
+   title = photoTitle(scene.title, treatment, ` ${number}`);
+  }
+  reserved.add(title.toLowerCase());
+  return { ...scene, title };
+ });
+}
+function requestedInteraction(prompt, current) {
+  const mentions = /\b(mouse|pointer|cursor|music|audio|beat[- ]react\w*|sound[- ]react\w*)\b|\b(?:react(?:ion)? off|non[- ]reactive|no react(?:ion|ions|ivity)?\b(?!\s+to\b))/g;
+  const negativePrefix = /\b(?:no|not|without|disable|ignore|stop|turn off|switch off|don['’]t|do not)\s+(?:(?:react(?:ing|ion)?|respond(?:ing)?|listen(?:ing)?)\s+to\s+|(?:follow(?:ing)?|track(?:ing)?|us(?:e|ing))\s+)?(?:(?:my|the|any|a)\s+)?$/;
+  const negativeSuffix = /^\s+(?:(?:reaction|response|input|reactivity)\s+)?(?:off|disabled)\b/;
+  let interaction, previousEnd = 0, previousNegative = false;
+  for (const mention of prompt.matchAll(mentions)) {
+    const between = prompt.slice(previousEnd, mention.index);
+    previousEnd = mention.index + mention[0].length;
+    if (!mention[1]) {
+      interaction = 'ambient';
+      previousNegative = false;
+      continue;
+    }
+    const mode = ['mouse', 'pointer', 'cursor'].includes(mention[1]) ? 'pointer' : 'music';
+    const negated = negativePrefix.test(between) || negativeSuffix.test(prompt.slice(previousEnd))
+      || (previousNegative && /^\s+(?:or|nor)\s+(?:(?:my|the)\s+)?$/.test(between));
+    // Disabling a source leaves an independently selected source in place.
+    if (!negated) interaction = mode;
+    else if ((interaction ?? current) === mode) interaction = 'ambient';
+    previousNegative = negated;
+  }
+  return interaction;
+}
+
+// A small, predictable prompt vocabulary composes renderer capabilities. It never
+// guesses image contents or executes provider code; AI and local paths share validation.
+export function promptSettings(prompt, base = DEFAULT_SCENE) {
+ const p = String(prompt).toLowerCase();
+ const settings = {};
+ if (/amber|gold|orange|warm|sepia/.test(p)) settings.palette='amber';
+ if (/miami|neon|pink|purple|violet/.test(p)) settings.palette='miami';
+ if (/blue|\bice|cold|silver/.test(p)) settings.palette='ice';
+ if (/green|emerald|mint/.test(p)) settings.palette='mint';
+ if (/mono|black and white|black[- ]and[- ]white|grayscale|chrome/.test(p)) settings.palette='mono';
+ if (/original (?:color|colour|palette)|natural colou?r/.test(p)) settings.palette='original';
+ const detail=p.match(/(?:detail|density)\s*(?:of|=|:)?\s*(\d+)/);
+ if (detail) settings.density=Number(detail[1]);
+ else if (/high detail|detailed|intricate|fine detail/.test(p)) settings.density=260;
+ else if (/low detail|coarse|chunky|large characters/.test(p)) settings.density=80;
+ const speed=p.match(/speed\s*(?:of|=|:)?\s*(\d+(?:\.\d+)?)/) || p.match(/(\d+(?:\.\d+)?)\s*[x×](?=\s|$|[,;.])/);
+ if(speed) settings.speed=Number(speed[1]);
+ else if(/slow|gentle|quiet/.test(p)) settings.speed=.35;
+ else if(/fast|rapid/.test(p)) settings.speed=1.4;
+ if(/\bstill\b|\bstatic\b|freeze|no animation/.test(p)) settings.animation='still';
+ else if(base.wingRig==='luna'&&/\b(?:wingbeat|flap(?:ping)?|flutter)\b/.test(p)) settings.animation='wingbeat';
+ else if(/growl|snarl/.test(p)) settings.animation='growl';
+ else if(/breathe|breathing/.test(p)) settings.animation='breathe';
+ else if(/loop|rotat(?:e|ing|ion)|spinning|drift|flow/.test(p)) settings.animation='drift';
+ const dots=/\b(?:halftone dots|pointillist dots|dot matrix)\b/.test(p);
+ if(dots){settings.renderMode='creature';settings.charset='dots';}
+ else if(/dither|halftone/.test(p)) settings.renderMode='dither';
+ else if(/\bascii\b/.test(p)) settings.renderMode='ascii';
+ else if(/creature|braille/.test(p)) settings.renderMode='creature';
+ else if(/painted|gouache|original image/.test(p)) settings.renderMode='painted';
+ if(/braille/.test(p)) settings.charset='braille';
+ if(/mixed (?:characters|glyphs)/.test(p)) settings.charset='mixed';
+ if(/no atmosphere|atmosphere off|no (?:snow|embers)|\b(?:(?:no|without) (?:glitter|sparkles?)|glitter off)\b/.test(p)) settings.atmosphere='none';
+ else if(/snow/.test(p)) settings.atmosphere='snow';
+ else if(/embers/.test(p)) settings.atmosphere='embers';
+ else if(/\b(?:glitter\w*|sparkles?)\b/.test(p)) settings.atmosphere='glitter';
+ const grain=p.match(/grain\s*(?:=|:)?\s*(\d+(?:\.\d+)?)\s*(%)?/);
+ if(grain) settings.grain=Number(grain[1])/(grain[2]?100:1);
+ if(/no glow|glow off/.test(p)) settings.glow=0;
+ else if(/\bglow\b/.test(p)) settings.glow=.35;
+ const interaction=requestedInteraction(p,base.interaction);
+ if(interaction!==undefined)settings.interaction=interaction;
+ return settings;
+}
+
+export function scenePrompt(scene){
+ const sculpture=scene.kind==='field'&&SCULPTURE_STYLES.includes(scene.fieldStyle);
+ const form=scene.kind==='image'?'':scene.kind==='field'?`${sculpture?'3D ':''}${scene.fieldStyle}`:scene.kind;
+ const motion=scene.animation==='still'?'still':sculpture?'loop':scene.kind==='field'?'flow':scene.animation;
+ const parts=[form,scene.renderMode==='ascii'?'ASCII':scene.renderMode,`${scene.palette} palette`,motion,`speed ${scene.speed}`,`detail ${scene.density}`];
+ if(scene.renderMode==='creature'&&scene.charset==='braille')parts.push('braille');
+ if(scene.renderMode==='creature'&&scene.charset==='dots')parts.push('halftone dots');
+ if(scene.renderMode==='painted')parts.push(`grain ${Math.round(scene.grain*100)}%`);
+ if(scene.atmosphere&&scene.atmosphere!=='none')parts.push(scene.atmosphere);
+ if(scene.kind==='field')parts.push(scene.interaction==='ambient'?'reaction off':scene.interaction);
+ if(scene.subject==='knight'&&scene.kind!=='image'&&scene.kind!=='field')parts.push('knight');
+ if(scene.renderMode!=='dither')parts.push(scene.glow?'glow':'glow off');
+ return parts.filter(Boolean).join(', ');
+}
+
+function localSceneForm(prompt){
+ const p=prompt.toLowerCase();
+ const sculpture=/3[- ]?d|donut|doughnut|torus|tor[iu]s|trefoil|knot|m[oö]bius|sculpture/.test(p);
+ const abstract=sculpture||/abstract|silk|ribbon|fold|undertow|vortex|black.?hole|event horizon|contour|strata|topograph|liquid|field|ripple|wake|water|\brain\b|pond|fluid/.test(p);
+ if(abstract){
+  const fieldStyle=sculpture?(/trefoil|knot/.test(p)?'knot':/m[oö]bius|twist/.test(p)?'mobius':'donut'):/wake|fluid|current|trail/.test(p)?'wake':/ripple|water|\brain\b|pond/.test(p)?'ripple':/vortex|black.?hole|event horizon|orbit/.test(p)?'vortex':/contour|strata|topograph/.test(p)?'contour':'ribbon';
+  return {kind:'field',fieldStyle};
+ }
+ if(/forest|tree|firefl|wood|jungle/.test(p))return {kind:'forest'};
+ if(/space|planet|cosmic|galaxy|orbit|saturn/.test(p))return {kind:'space'};
+ if(/city|urban|tokyo|building|cyber/.test(p))return {kind:'city'};
+ if(/mountain|ridge|alpine|peak/.test(p))return {kind:'mountains'};
+ if(/\b(?:coast(?:al)?|shore|ocean|beach)\b/.test(p))return {kind:'coast'};
+ return {};
+}
+
+const localTitles = {
+  donut: ['Donut', 'Night ring', 'Chrome orbit'], knot: ['Trefoil', 'Over / under', 'Endless knot'],
+  mobius: ['Möbius', 'Half twist', 'One surface'], ribbon: ['Undertow', 'Silk tide', 'Afterimage'],
+  vortex: ['Event horizon', 'Tidal lock', 'Red shift'], contour: ['Strata', 'Fault line', 'Contours'],
+  ripple: ['Ripple', 'Silver rain', 'Stillwater'], wake: ['Wake', 'Undercurrent', 'Slipstream'],
+  coast: ['Midnight in Miami', 'The quiet coast', 'Somewhere after dark'],
+  forest: ['Where fireflies go', 'Into the evergreens', 'A quieter clearing'],
+  city: ['Neon after hours', 'Windows at midnight', 'The city exhales'],
+  mountains: ['Beyond the blue', 'The moon stays a while', 'Quiet on the ridge'],
+  space: ['A small orbit', 'Far from everything', 'Somewhere, Saturn'],
+};
+
+export function titleForFormChange(previous, next) {
+  const before = previous.kind === 'field' ? previous.fieldStyle : previous.kind;
+  const after = next.kind === 'field' ? next.fieldStyle : next.kind;
+  if (before === after) return previous.title;
+  const index = localTitles[before]?.indexOf(previous.title) ?? -1;
+  return localTitles[after]?.[index] ?? previous.title;
+}
+
+export function localScenes(prompt,base=DEFAULT_SCENE){
+ const defaults={...base,creatorCredit:undefined};
+ const p=prompt.toLowerCase();
+ const {kind='coast',fieldStyle:style}=localSceneForm(p);
+ const settings=withMotionSpeed(base,promptSettings(prompt,base));
+ if(kind==='field'){
+  const sculpture=SCULPTURE_STYLES.includes(style);
+  const palettes=sculpture?['mono','miami','amber']:['original','amber','ice'];
+  const seed=Math.floor(Math.random()*90000);
+  return [0,1,2].map(i=>validateScene({...defaults,kind:'field',fieldStyle:style,interaction:'ambient',palette:palettes[i],density:sculpture&&style==='donut'?180:220,speed:base.speed??.6,renderMode:'ascii',animation:'drift',atmosphere:'none',seed:seed+i*53,subject:'none',title:localTitles[style][i],...settings}));
+ }
+ const palette={forest:'mint',space:'ice',city:'miami',mountains:'ice'}[kind]??base.palette;
+ const seed=Math.floor(Math.random()*90000);
+ return [0,1,2].map((i)=>validateScene({...defaults,kind,palette:i===1?(palette==='miami'?'ice':palette):palette,renderMode:'ascii',animation:'drift',interaction:'ambient',seed:seed+i*53,title:localTitles[kind][i],subject:/knight|zelda|sword|hero/.test(p)?'knight':'none',...settings,interaction:'ambient'}));
+}
+
+export function photoTreatmentName(mode,charset){
+ if(mode==='creature'&&charset==='braille')return 'Braille';
+ if(mode==='creature'&&charset==='dots')return 'Dots';
+ return mode==='ascii'?'ASCII':mode[0].toUpperCase()+mode.slice(1);
+}
+
+function photoTitle(name, treatment, number = '') {
+ const suffix = ` · ${treatment}${number}`;
+ const stem = typeof name === 'string' && name.trim() ? name.trim() : 'Photo';
+ return `${stem.slice(0, 70 - suffix.length).trimEnd()}${suffix}`;
+}
+
+export function photoDisplayTreatment(scene) {
+ if (scene.renderMode === 'painted' && scene.palette === 'original' && scene.grain === 0 && scene.glow === 0) return 'Original';
+ return photoTreatmentName(scene.renderMode, scene.charset);
+}
+
+function workbenchPrintName(scene) {
+ if (scene.renderMode === 'creature' && scene.charset === 'braille' && scene.palette === 'ice') return 'Ice Braille';
+ if (scene.renderMode === 'dither' && scene.palette === 'amber') return 'Amber print';
+}
+
+function titledPhotoTreatment(scene) {
+ if (scene.kind !== 'image') return;
+ const parts = /^(.*) · (Original|Painted|ASCII|Creature|Braille|Dots|Dither|Ice Braille|Amber print)( [1-3])?$/u.exec(scene.title);
+ if (!parts) return;
+ const rendered = photoTreatmentName(scene.renderMode, scene.charset);
+ if (parts[2] === rendered || (parts[2] === 'Original' && rendered === 'Painted')) return parts;
+ if (!parts[3] && parts[2] === workbenchPrintName(scene)) return parts;
+}
+
+export function photoVariantCaption(scene) {
+ const parts = titledPhotoTreatment(scene);
+ return parts ? parts[2] + (parts[3] || '') : scene.title;
+}
+
+export function updatedPhotoTreatmentTitle(previous, next) {
+ if (previous.image !== next.image) return next.title;
+ const parts = titledPhotoTreatment(previous);
+ if (!parts) return next.title;
+ if (parts[2] === workbenchPrintName(previous)) {
+  return photoTitle(parts[1], workbenchPrintName(next) || photoDisplayTreatment(next));
+ }
+ if (parts[2] === photoTreatmentName(next.renderMode, next.charset)) return next.title;
+ return photoTitle(parts[1], photoDisplayTreatment(next), parts[3]);
+}
+
+export function withMotionSpeed(scene, changes, requestedSpeed = changes.speed) {
+ if (scene.speed !== 0 || changes.speed !== undefined || !changes.animation || changes.animation === 'still') return changes;
+ return { ...changes, speed: requestedSpeed ?? DEFAULT_SCENE.speed };
+}
+
+function changedPromptSettings(prompt,previousPrompt,scene,settingsFor){
+ const before=previousPrompt.trim(),after=prompt.trim();
+ const suffix=after.startsWith(before)?after.slice(before.length):'';
+ // Appended instructions take priority over the earlier wording.
+ if(/^[,;\s]/.test(suffix))return withMotionSpeed(scene,settingsFor(suffix));
+ const beforeSettings=settingsFor(before), afterSettings=settingsFor(after);
+ const changes=Object.fromEntries(Object.entries(afterSettings).filter(([key,value])=>value!==beforeSettings[key]));
+ // An explicit speed in a rewritten recipe still applies when only its motion name changed.
+ return withMotionSpeed(scene,changes,afterSettings.speed);
+}
+
+export function editLocalScene(prompt,previousPrompt,scene){
+ const edits=changedPromptSettings(prompt,previousPrompt,scene,value=>{
+  const form=localSceneForm(value);
+  const settings=promptSettings(value,scene);
+  if(/\b(?:no|without) (?:a )?knight\b/i.test(value))settings.subject='none';
+  else if(/\b(?:knight|zelda|sword|hero)\b/i.test(value))settings.subject='knight';
+  return {...form,...settings};
+ });
+ const updated={...scene,...edits};
+ updated.title=titleForFormChange(scene,updated);
+ if(updated.kind!=='field'&&(edits.kind||edits.interaction))updated.interaction='ambient';
+ if(edits.kind==='field')updated.subject='none';
+ return validateScene(updated);
+}
+
+export function editPhotoScene(prompt,previousPrompt,photo,scene){
+ const edits=changedPromptSettings(prompt,previousPrompt,scene,value=>promptSettings(value,scene));
+ const sameSource=scene.image===photo.data;
+ const frames=photo.frames?.filter(Boolean)??(sameSource?scene.frames:[])??[];
+ const startingSequence=frames.length===2&&(!sameSource||scene.frames?.length!==2);
+ const edited=validateScene({
+  ...scene,...edits,
+  image:photo.data,
+  title:sameSource?scene.title:photoTitle(photo.name,photoTreatmentName(edits.renderMode??scene.renderMode,edits.charset??scene.charset)),
+  frames,
+  animation:edits.animation??(startingSequence?'growl':scene.animation),
+  eyePoints:sameSource?scene.eyePoints:[],
+  creatorCredit:sameSource?scene.creatorCredit:undefined,
+  wingRig:sameSource?scene.wingRig:undefined,
+  artMotion:sameSource?scene.artMotion:undefined,
+  framing:sameSource?scene.framing:undefined,
+  interaction:scene.interaction,
+ });
+ if(sameSource)edited.title=updatedPhotoTreatmentTitle(scene,edited);
+ return edited;
+}
+
+export function localPhotoScenes(prompt,photo,base=DEFAULT_SCENE){
+ const settings=withMotionSpeed(base,promptSettings(prompt,base));
+ const sameSource=base.kind==='image'&&base.image===photo.data;
+ const frames=photo.frames?.filter(Boolean)??(sameSource?base.frames:[])??[];
+ const modes=settings.renderMode?[settings.renderMode,settings.renderMode,settings.renderMode]:['ascii','creature','dither'];
+ const palettes=settings.palette?[settings.palette,settings.palette,settings.palette]:settings.renderMode?['original','mono','amber']:['original','original','mono'];
+ // Keep the requested settings in the first result. If treatment and palette are
+ // fixed, sample real rendering parameters so the other results are useful too.
+ const alternatives=(anchor,min,max,step)=>[...new Set([anchor,anchor-step,anchor+step,anchor-step*2,anchor+step*2,min,max].map(value=>Math.max(min,Math.min(max,value))))];
+ return modes.map((renderMode,index)=>{
+  const detail=number(settings.density,renderMode==='ascii'?120:220,40,renderMode==='ascii'||renderMode==='painted'?140:320);
+  const density=settings.renderMode?alternatives(detail,40,renderMode==='ascii'||renderMode==='painted'?140:320,Math.max(20,Math.round(detail*.28)))[index]:detail;
+  const grain=number(settings.grain,number(base.grain,.25,0,1),0,1);
+  return validateScene({
+   ...base,kind:'image',image:photo.data,frames,eyePoints:sameSource?base.eyePoints:[],
+   creatorCredit:sameSource?base.creatorCredit:undefined,
+   wingRig:sameSource?base.wingRig:undefined,
+   artMotion:sameSource?base.artMotion:undefined,
+   framing:sameSource?base.framing:undefined,
+   palette:palettes[index],renderMode,
+   animation:frames.length===2?'growl':'breathe',atmosphere:'none',interaction:'ambient',speed:base.speed??.6,
+   title:photoTitle(photo.name,photoTreatmentName(renderMode,settings.charset??base.charset),settings.renderMode?' '+(index+1):''),
+   seed:17+index*23,...settings,density,
+   grain:renderMode==='painted'?alternatives(grain,0,1,.25)[index]:grain,
+   interaction:'ambient',
+  });
+ });
+}
+
+export function generatedArtworkScenes(prompt, photo) {
+  const {
+    animation = 'breathe', speed = DEFAULT_SCENE.speed, atmosphere = 'none',
+    renderMode, charset, density,
+  } = promptSettings(prompt);
+  // The prompt's subject, colors and texture are already part of the generated image.
+  const base = {
+    kind: 'image', image: photo.data, palette: 'original', subject: 'none',
+    animation, speed, atmosphere, grain: 0, glow: 0,
+  };
+  const glyphs = renderMode === 'ascii'
+    ? { renderMode: 'ascii', charset, density: density ?? 120 }
+    : { renderMode: 'creature', charset: charset === 'dots' ? 'dots' : 'braille', density: density ?? 220 };
+  const glyphName = photoTreatmentName(glyphs.renderMode, glyphs.charset);
+  return [
+    { renderMode: 'painted', title: `${photo.name} · Original` },
+    { ...glyphs, title: `${photo.name} · ${glyphName}` },
+    { renderMode: 'dither', density: density ?? 240, title: `${photo.name} · Dither` },
+  ].map(treatment => validateScene({ ...base, ...treatment }));
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "wallpaper",
+  "description": "The wallpaper can read its scene, receive updates, and sample normalized cursor position for local pointer response.",
+  "windows": ["wallpaper"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-get-wallpaper-scene",
+    "allow-get-wallpaper-motion",
+    "allow-get-wallpaper-pointer",
+    "allow-get-pending-web-wallpaper",
+    "allow-claim-web-wallpaper",
+    "allow-finish-web-wallpaper"
+  ]
+}

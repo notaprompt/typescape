@@ -1,0 +1,72 @@
+Typescape — third-party ASCII rendering notices
+
+These small algorithms are adapted in dist/renderer.js. No upstream application, runtime package, model or remote asset is loaded. Preserve these notices when distributing the renderer or its standalone HTML exports.
+
+ju3adotdev/asciify
+Commit: 067df8a5907ee4a941e10abd3596d2872943c5ba
+Source: https://github.com/ju3adotdev/asciify/blob/067df8a5907ee4a941e10abd3596d2872943c5ba/engine.js
+Use: Sobel luminance convolution adapted for the Creature renderer. Directional glyph mapping corrected to follow the contour tangent rather than the gradient normal.
+
+MIT License
+
+Copyright (c) 2026 jurapura13
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+artalis-io/glif
+Commit: 465ef077e0b34759c8c48f43ae30c422a7096aa2
+Source: https://github.com/artalis-io/glif/blob/465ef077e0b34759c8c48f43ae30c422a7096aa2/src/temporal.c
+Use: Match hysteresis adapted to retain the prior glyph unless a new glyph improves shape error sufficiently. The full C/WASM renderer and its cache are not included.
+
+MIT License
+
+Copyright (c) 2026 Mark Farkas
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Cypress Court photographic references
+
+Eadweard Muybridge, *Animal Locomotion*, plate 716 (1887), detail. William A. Clark Fund, National Gallery of Art. Public domain.
+https://www.nga.gov/artworks/220470-plate-number-716-cat-walking-change-galloping
+
+Rosana Prada, *Mine, this snow is all mine!!* (2007). Rear-view photograph cropped for the reference sheet. Creative Commons Attribution 2.0 Generic.
+https://commons.wikimedia.org/wiki/File:Cat_walking_on_the_snow-Zanastardust.jpg
+https://creativecommons.org/licenses/by/2.0/
+
+Herbarium
+
+Adapted for Typescape from Anna Atkins, Cystoseira granulata (ca. 1853), cyanotype. The Metropolitan Museum of Art, Gilman Collection, Purchase, The Horace W. Goldsmith Foundation Gift, through Joyce and Robert Menschel, 2005. Accession 2005.100.557 (8). The museum identifies the source image as public domain. Typescape adapted its composition and animated the specimen.
+https://www.metmuseum.org/art/collection/search/291505

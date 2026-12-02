@@ -1,0 +1,25 @@
+{
+  "build": {
+    "beforeBuildCommand": "bash src-tauri/examples/metal-donut/stage.sh"
+  },
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": ["typescape-pack"],
+        "contentTypes": ["studio.typescape.scene-pack"],
+        "name": "Typescape Scene Pack",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "studio.typescape.scene-pack",
+          "conformsTo": ["public.json"]
+        }
+      }
+    ],
+    "macOS": {
+      "files": {
+        "Helpers/Typescape Metal Donut.app": "target/native/metal-donut"
+      }
+    }
+  }
+}

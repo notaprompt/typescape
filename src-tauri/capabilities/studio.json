@@ -1,0 +1,33 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "studio",
+  "description": "Only the local studio may request generation or change the wallpaper.",
+  "windows": ["main"],
+  "permissions": [
+    "core:app:allow-version",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-provider-generate",
+    "allow-provider-image",
+    "allow-list-image-models",
+    "allow-resize-camera-photo",
+    "allow-take-opened-pack",
+    "allow-apply-wallpaper",
+    "allow-get-wallpaper-preview-size",
+    "allow-get-still-wallpaper-size",
+    "allow-prepare-still-scene",
+    "allow-finish-still-scene",
+    "allow-set-still-wallpaper",
+    "allow-begin-matching-wallpaper",
+    "allow-set-automatic-matching",
+    "allow-wallpaper-display",
+    "allow-set-matching-wallpaper",
+    "allow-get-wallpaper-scene",
+    "allow-get-live-wallpaper-status",
+    "allow-get-studio-visibility",
+    "allow-start-system-audio",
+    "allow-stop-system-audio",
+    "allow-set-wallpaper-audio",
+    "allow-stop-wallpaper"
+  ]
+}
