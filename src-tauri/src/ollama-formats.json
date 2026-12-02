@@ -3,12 +3,20 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
+      "fit",
       "scenes"
     ],
     "properties": {
+      "fit": {
+        "type": "string",
+        "enum": [
+          "supported",
+          "needs_original_art"
+        ]
+      },
       "scenes": {
         "type": "array",
-        "minItems": 3,
+        "minItems": 0,
         "maxItems": 3,
         "items": {
           "type": "object",

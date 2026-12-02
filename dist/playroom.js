@@ -13,7 +13,28 @@
   const storage = 'typescape-playroom-draft-v1';
   const protocol = () => globalThis.PlayroomReview;
 
-  function mount(root, { close, apply, occluded = false } = {}) {
+  function readDraft() {
+    try { return JSON.parse(localStorage.getItem(storage) || 'null'); }
+    catch { return null; }
+  }
+
+  function studyForMode(mode, drafts) {
+    if (!Object.hasOwn(defaults, mode)) throw Error('Unknown Playroom wallpaper.');
+    return drafts.get(mode) || { ...defaults[mode], mode, pace: 1 };
+  }
+
+  function storedStudies(saved) {
+    const drafts = new Map();
+    for (const value of Array.isArray(saved?.drafts) ? saved.drafts.slice(0, 3) : []) {
+      try {
+        const draft = protocol().normalizeStudy(value);
+        drafts.set(draft.mode, draft);
+      } catch { /* Preserve the other modes when a draft is incomplete. */ }
+    }
+    return drafts;
+  }
+
+  function mount(root, { close, apply, initialMode, onMode, occluded = false } = {}) {
     const get = name => root.querySelector('[data-pr="' + name + '"]');
     const events = new AbortController();
     const listen = (element, event, fn) => element.addEventListener(event, fn, { signal: events.signal });
@@ -22,7 +43,8 @@
     let disposed = false;
     let serial = 0;
     let study = { ...defaults.football, mode: 'football', pace: 1 };
-    const drafts = new Map(), reviews = new Map();
+    const saved = readDraft();
+    const drafts = storedStudies(saved), reviews = new Map();
     let reviewKey;
     const canvas = get('canvas');
     const engine = new globalThis.PlayroomEngine(canvas, status => { get('score').textContent = status; });
@@ -72,16 +94,12 @@
       get('reset').textContent = study.mode === 'ink' ? 'Clear sheet' : study.mode === 'rally' ? 'Reset rally' : 'Reset field';
       canvas.setAttribute('aria-label', study.title + ' playfield');
       engine.configure(study);
+      onMode?.(study.mode);
       showReview();
       syncPause();
     }
     try {
-      const saved = JSON.parse(localStorage.getItem(storage) || 'null');
       if (saved) {
-        for (const value of (saved.drafts || []).slice(0, 3)) {
-          const draft = protocol().normalizeStudy(value);
-          drafts.set(draft.mode, draft);
-        }
         for (const [id, feedback] of (saved.reviews || []).slice(0, 16)) {
           const original = feedback.original;
           const review = protocol().readReview(original || protocol().makeReview(JSON.parse(id), feedback));
@@ -91,7 +109,7 @@
         study = protocol().normalizeStudy(saved.study);
       }
     } catch { /* An interrupted local draft may be replaced by a new study. */ }
-    select(study);
+    select(initialMode ? studyForMode(initialMode, drafts) : study);
     function edit(event) {
       ++serial;
       rememberReview();
@@ -165,7 +183,7 @@
       ++serial;
       rememberReview();
       const mode = node.dataset.mode;
-      select(drafts.get(mode) || { ...defaults[mode], mode, pace: 1 });
+      select(studyForMode(mode, drafts));
       get('title').setCustomValidity('');
       message('');
       persist();
@@ -192,6 +210,9 @@
     }
     if (close) { get('close').hidden = false; listen(get('close'), 'click', close); }
     return {
+      packetForMode(mode) {
+        return protocol().makeStudy(mode === study.mode ? settings() : studyForMode(mode, drafts));
+      },
       setOccluded(value) { occluded = value; syncPause(); },
       dispose() {
         disposed = true;
@@ -202,6 +223,7 @@
       },
     };
   }
+  globalThis.storedPlayroomPacket = mode => protocol().makeStudy(studyForMode(mode, storedStudies(readDraft())));
   globalThis.mountTypescapePlayroom = mount;
   if (document.body.classList.contains('playroom-page')) mount(document.querySelector('[data-playroom]'));
 })();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { parseAiPhotoTreatments, parseAiScenes, photoVariantCaption } from '../dist/scene.js';
+import { parseAiPhotoTreatments, parseAiScenes, photoVariantCaption, validateScene } from '../dist/scene.js';
 
 const photo = { data: 'data:image/jpeg;base64,YQ==', name: 'Heron' };
 const treatments = ['painted', 'ascii', 'dither'].map(renderMode => ({
@@ -12,6 +12,64 @@ const treatments = ['painted', 'ascii', 'dither'].map(renderMode => ({
 const response = JSON.stringify({ treatments });
 const app = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
 const requestFunctions = app.slice(app.indexOf('async function requestAiScenes('), app.indexOf('function bindPromptAssistant('));
+
+test('creator labels distinguish planning variations from generating still images and editing a source', () => {
+  const controls = new Map();
+  const byId = id => {
+    if (!controls.has(id)) controls.set(id, { setAttribute() {} });
+    return controls.get(id);
+  };
+  const state = { mode: 'imagine', engine: {}, busy: false };
+  const context = {
+    byId, state, imageModelDetails: new Map(), photoImportRevision: undefined,
+    creatorSnapshot: {}, invoke() {}, expressionCount: () => 0, expressionNames: [],
+    MAX_ARTWORK_OPTIONS: 3, refreshPromptSuggestions() {},
+  };
+  const update = runInNewContext(app.slice(app.indexOf('function providerService('), app.indexOf('function setBusy(')) + '\nupdateEngineControls', context);
+  for (const [provider, label, plans] of [
+    ['local', 'Create 3 variations', true], ['ollama', 'Plan 3 variations', true], ['openrouter', 'Plan 3 variations', true],
+    ['openai-image', 'Generate still image', false], ['openrouter-image', 'Generate still image', false],
+  ]) {
+    state.engine.provider = provider;
+    update();
+    assert.equal(byId('generateLabel').textContent, label, provider);
+    assert.equal(byId('recipePromptDisclosure').hidden, !plans);
+    assert.equal(byId('artworkPromptDisclosure').hidden, plans);
+    if (!plans) assert.match(byId('artworkPromptDisclosure').textContent, /Charges may apply/);
+  }
+  state.engine.provider = 'ollama';
+  context.creatorSnapshot = { sceneEditPrompt: 'Amber' };
+  update();
+  assert.equal(byId('generateLabel').textContent, 'Apply');
+  assert.equal(byId('recipePromptDisclosure').hidden, true);
+  state.mode = 'photo';
+  state.photo = { data: photo.data };
+  context.creatorSnapshot = {};
+  update();
+  assert.equal(byId('generateLabel').textContent, 'Use photo');
+  assert.equal(byId('recipePromptDisclosure').hidden, true);
+  state.mode = 'imagine';
+  context.creatorSnapshot = { artworkRetry: { options: [{}], selected: 0 } };
+  update();
+  assert.equal(byId('generateLabel').textContent, 'Choose an image model');
+  assert.equal(byId('recipePromptDisclosure').hidden, true);
+});
+
+test('new text-model recipes lead with the actual render form even when their titles describe another subject', () => {
+  const raw = [
+    { kind: 'field', fieldStyle: 'contour', title: 'Late Train' },
+    { kind: 'field', fieldStyle: 'vortex', title: 'Reflecting Windows' },
+    { kind: 'field', fieldStyle: 'mobius', title: 'Wet Street' },
+  ];
+  const titles = values => parseAiScenes(JSON.stringify({ scenes: values })).map(scene => scene.title);
+  assert.deepEqual(titles(raw), ['Contour · Late Train', 'Vortex · Reflecting Windows', 'Möbius · Wet Street']);
+  assert.deepEqual(titles([
+    { kind: 'forest', title: 'Forest · Starlight' },
+    { kind: 'field', fieldStyle: 'knot' },
+    { kind: 'field', fieldStyle: 'unsupported', title: 'A'.repeat(80) },
+  ]), ['Forest · Starlight', 'Trefoil', ('Ribbon · ' + 'A'.repeat(80)).slice(0, 70)]);
+  assert.equal(validateScene(raw[0]).title, 'Late Train');
+});
 
 test('repeated vision-model titles identify the print on each treatment and its button', () => {
   const values = ['dither', 'ascii', 'creature'].map(renderMode => ({
@@ -49,6 +107,42 @@ test('Ollama photo treatments only control the editable print settings of the at
     assert.deepEqual(scene.frames, []);
     assert.equal(scene.artMotion, undefined);
     assert.equal(scene.framing, undefined);
+  }
+});
+
+test('an unsupported text request keeps fabricated alternatives out of the Studio', () => {
+  const schema = JSON.parse(readFileSync(new URL('../src-tauri/src/ollama-formats.json', import.meta.url))).scenes;
+  assert.ok(schema.required.includes('fit'));
+  assert.equal(schema.properties.scenes.minItems, 0);
+  assert.throws(() => parseAiScenes(JSON.stringify({fit:'needs_original_art',scenes:[]})), /independently moving objects/);
+  assert.throws(() => parseAiScenes(JSON.stringify({fit:'supported',scenes:[]})), /exactly three/);
+});
+
+test('planning new looks on the same motion source keeps its film, rig or expression sequence', () => {
+  const stillRecipes = JSON.stringify({treatments: treatments.map(item => ({...item, animation:'still', speed:0, artMotion:'herbarium'}))});
+  const base = {kind:'image', image:photo.data, speed:1.3, framing:[0.4,0.7,1.6]};
+  for (const motion of [
+    {artMotion:'last-service', animation:'drift'},
+    {wingRig:'luna', animation:'wingbeat'},
+    {frames:[photo.data, photo.data], animation:'growl'},
+    {artMotion:'last-service', animation:'still', speed:0},
+  ]) {
+    const source = {...base, ...motion};
+    for (const scene of parseAiPhotoTreatments(stillRecipes, photo, source)) {
+      assert.equal(scene.animation, source.animation);
+      assert.equal(scene.speed, source.speed);
+      assert.equal(scene.artMotion, source.artMotion);
+      assert.equal(scene.wingRig, source.wingRig);
+      assert.deepEqual(scene.frames, source.frames ?? []);
+      assert.deepEqual(scene.framing, source.framing);
+    }
+  }
+  const otherPhoto = {data:'data:image/png;base64,Yg=='};
+  for (const scene of parseAiPhotoTreatments(stillRecipes, otherPhoto, {...base, artMotion:'last-service'})) {
+    assert.equal(scene.image, otherPhoto.data);
+    assert.equal(scene.artMotion, undefined);
+    assert.equal(scene.framing, undefined);
+    assert.equal(scene.speed, 0);
   }
 });
 

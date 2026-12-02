@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../dist/renderer.js', import.meta.url), 'ut
 function runtime(globals = {}) {
   return vm.runInNewContext(
     source.replace('export class AsciiRenderer', 'class AsciiRenderer')
-      + ';({sobelEdges,edgeCharacter,keepPreviousGlyph,AsciiRenderer,RippleField,growlPose:AsciiRenderer.prototype.growlPose})',
+      + ';({sobelEdges,edgeCharacter,keepPreviousGlyph,AsciiRenderer,RippleField,FieldEngine,growlPose:AsciiRenderer.prototype.growlPose})',
     globals,
   );
 }
@@ -393,6 +393,37 @@ test('replacement artwork preserves the visible canvas until the current load se
   assert.equal(renderer.imageLoading, false);
   assert.equal(renderer.image, null);
   assert.deepEqual(draws, [first, current, null]);
+});
+
+test('Ripple puts bass and treble on the lit glyphs and leaves the dark water and mono ink alone', () => {
+  const { FieldEngine } = runtime();
+  const engine = Object.create(FieldEngine.prototype);
+  const data = new Uint8ClampedArray(8);
+  engine.prepareFallback = () => ({
+    cols: 2, rows: 1, cw: 1, ch: 1, width: 2, masks: new Float32Array(18).fill(1),
+    image: {data}, pixels: new Uint32Array(data.buffer), background: 0xff060504,
+    coords: new Float32Array(8), column: new Float32Array(0),
+  });
+  engine.fallbackCtx = {putImageData() {}};
+  const wave = {sample(x, y, sample) { sample.set(x < .5 ? [.4, .04, .04, 0] : [0, 0, 0, 0]); }};
+  const quiet = {bass: 0, mid: 0, high: 0, level: 0};
+  const bass = {...quiet, bass: .95, level: .85};
+  const treble = {...quiet, high: .6, level: .5};
+  function draw(audio, palette = 'original', interaction = 'music') {
+    const scene = {fieldStyle: 'ripple', palette, interaction, seed: 37, glow: .5};
+    engine.drawFallback(0, scene, 2, 1, 2, 1, 2, 3, ...engine.colors(palette), wave, null, audio);
+    return Array.from(data);
+  }
+  for (const palette of ['original', 'ice']) {
+    const low = draw(bass, palette), high = draw(treble, palette);
+    assert.ok(low[0] > low[2] + 70, 'bass puts copper on the front of a ring');
+    assert.ok(high[2] > high[0] + 70, 'treble puts cyan on the ring');
+    assert.deepEqual(low.slice(4), [4, 5, 6, 255]);
+    assert.deepEqual(high.slice(4), low.slice(4));
+    assert.deepEqual(draw(quiet, palette), draw(quiet, palette, 'pointer'));
+  }
+  const monochrome = draw(bass, 'mono');
+  assert.ok(Math.abs(monochrome[0] - monochrome[2]) < 12);
 });
 
 test('wave snapshots and fixed-step playback agree; seeking backward restores seeded state', () => {

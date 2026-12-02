@@ -10,6 +10,7 @@ struct FieldUniforms {
     float4 ink;
     float4 accent;
     float4 shading; // glow, grid height, original water palette
+    float2 musicInk; // Ripple bass and treble envelopes
 };
 
 struct FieldVertex {
@@ -167,6 +168,12 @@ fragment float4 field_ink(FieldVertex in [[stage_in]], texture2d<float, access::
     if (u.shading.z != 0.0) {
         tone = mix(float3(0.32, 0.54, 0.79), float3(0.93, 0.95, 0.88), smoothstep(0.07, 0.6, lum));
         tone = mix(tone, float3(1.0, 0.4, 0.28), saturate(sample.y * 0.86 + u.audio.z * 0.16));
+    }
+    if (u.musicInk.x + u.musicInk.y > 0.0) {
+        float ridge = smoothstep(0.035, 0.33, lum), front = saturate(0.5 + 0.5 * sample.z);
+        float copper = ridge * u.musicInk.x * (0.78 + 0.2 * front);
+        float cyan = ridge * u.musicInk.y * (0.94 - 0.63 * u.musicInk.x * front);
+        tone = mix(mix(tone, float3(1.0, 0.29, 0.085), copper), float3(0.055, 0.78, 1.0), cyan);
     }
     float2 centered = (local - 0.5) * float2(1.0, 0.74);
     float halo = exp(-dot(centered, centered) * 12.0);

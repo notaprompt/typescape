@@ -16,7 +16,7 @@ class Control extends EventTarget {
   remove() {}
 }
 
-function openWorkbench(storage) {
+function openWorkbench(storage, options) {
   const fields = new Map();
   const field = name => {
     if (!fields.has(name)) fields.set(name, new Control());
@@ -40,9 +40,9 @@ function openWorkbench(storage) {
     PlayroomEngine: class { configure() {} setPaused() {} reset() {} dispose() {} },
   };
   runInNewContext(controller, context);
-  const room = context.mountTypescapePlayroom(root);
+  const room = context.mountTypescapePlayroom(root, options);
   return {
-    field, room,
+    field, room, storedPacket: context.storedPlayroomPacket,
     async importReview(packet) {
       field('file').files = [new Blob([JSON.stringify(packet)])];
       field('file').dispatchEvent(new Event('change'));
@@ -80,4 +80,23 @@ test('unchanged reviews keep their date through import, reload and re-export', a
   const next = openWorkbench(storage);
   assert.deepEqual(await next.exportReview(), updated);
   next.room.dispose();
+});
+
+
+test('Library cards select the requested mode and apply its own saved draft', () => {
+  const storage = new Map();
+  const ink = openWorkbench(storage, { initialMode: 'ink' });
+  assert.equal(ink.room.packetForMode('ink').study.mode, 'ink');
+  ink.field('title').value = 'Copper lines';
+  ink.field('title').dispatchEvent(new Event('input'));
+  ink.room.dispose();
+
+  const selected = [];
+  const football = openWorkbench(storage, { initialMode: 'football', onMode: mode => selected.push(mode) });
+  assert.deepEqual(selected, ['football']);
+  assert.equal(football.room.packetForMode('football').study.mode, 'football');
+  assert.equal(football.room.packetForMode('ink').study.title, 'Copper lines');
+  assert.equal(football.storedPacket('ink').study.title, 'Copper lines');
+  assert.equal(football.storedPacket('rally').study.mode, 'rally');
+  football.room.dispose();
 });

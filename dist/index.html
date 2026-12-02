@@ -123,12 +123,39 @@
   <p id="referenceDisclosure" class="disclosure"></p>
   <button id="generateReference" class="secondary" aria-describedby="referenceDisclosure">Generate from reference</button>
 </div>
+<p id="recipePromptDisclosure" class="disclosure" hidden>Variations use built-in shapes and scenery. Use a photo or a generated still for a new subject. Find films like Last Service in the Library.</p>
 <p id="artworkPromptDisclosure" class="disclosure" hidden></p>
-<div class="create-actions"><button id="settingsButton" class="connection" aria-label="AI settings"><span id="connectionLabel">Local</span><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button><button id="generate" class="primary generate"><span id="generateLabel">Create</span></button></div>
+<div class="create-actions"><button id="settingsButton" class="connection" aria-label="AI settings"><span id="connectionLabel">Local</span><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg></button><button id="generate" class="primary generate"><span id="generateLabel">Create 3 variations</span></button></div>
 </dialog>
-<dialog id="libraryDialog" class="library-dialog" aria-labelledby="libraryTitle"><div class="modal-head"><h2 id="libraryTitle">Library</h2><button id="openPlayroom" class="text-button" type="button">Playroom</button><button class="close icon-button" aria-label="Close Library"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+<dialog id="libraryDialog" class="library-dialog" aria-labelledby="libraryTitle"><div class="modal-head"><h2 id="libraryTitle">Library</h2><button class="close icon-button" aria-label="Close Library"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
 <div class="library-tabs" role="tablist" aria-label="Library"><button id="presetTab" role="tab" aria-selected="true" aria-controls="starterSection">Presets</button><button id="collectionTab" role="tab" aria-selected="false" aria-controls="collectionPanel" tabindex="-1">Saved <span id="collectionCount">0</span></button></div>
-<section class="starter-section" id="starterSection" role="tabpanel" aria-labelledby="presetTab"><div id="starterGrid" class="starter-grid"></div></section>
+<section class="starter-section" id="starterSection" role="tabpanel" aria-labelledby="presetTab">
+  <section class="library-playroom" aria-labelledby="playroomWallpapersTitle">
+    <h3 id="playroomWallpapersTitle">Playroom wallpapers</h3>
+    <div class="playroom-cards">
+      <div class="playroom-card">
+        <button type="button" class="starter" data-play-preview="football" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Pixel football">
+          <img src="art/playroom-football.webp" alt="" width="512" height="288"><span class="starter-meta"><strong>Pixel football</strong></span>
+        </button>
+        <button type="button" class="text-button playroom-set" data-play-apply="football" aria-label="Set Pixel football as wallpaper" hidden>Set wallpaper</button>
+      </div>
+      <div class="playroom-card">
+        <button type="button" class="starter" data-play-preview="ink" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Ink trail">
+          <img src="art/playroom-ink.webp" alt="" width="512" height="288"><span class="starter-meta"><strong>Ink trail</strong></span>
+        </button>
+        <button type="button" class="text-button playroom-set" data-play-apply="ink" aria-label="Set Ink trail as wallpaper" hidden>Set wallpaper</button>
+      </div>
+      <div class="playroom-card">
+        <button type="button" class="starter" data-play-preview="rally" aria-controls="libraryPlayroomPreview" aria-expanded="false" aria-label="Preview Table tennis">
+          <img src="art/playroom-rally.webp" alt="" width="512" height="288"><span class="starter-meta"><strong>Table tennis</strong></span>
+        </button>
+        <button type="button" class="text-button playroom-set" data-play-apply="rally" aria-label="Set Table tennis as wallpaper" hidden>Set wallpaper</button>
+      </div>
+    </div>
+    <div id="libraryPlayroomPreview" hidden></div>
+  </section>
+  <div id="starterGrid" class="starter-grid"></div>
+</section>
 <section id="collectionPanel" aria-label="Saved wallpapers" role="tabpanel" aria-labelledby="collectionTab" hidden>
   <button type="button" id="saveLiveWallpaper" class="secondary" hidden>Save live wallpaper</button>
   <div id="savedSearch" class="saved-search" hidden>
@@ -148,7 +175,6 @@
   <p id="liveStudyName"></p>
   <form method="dialog" class="rename-actions"><button class="secondary" value="cancel" autofocus>Cancel</button><button class="primary" value="export">Export study file</button></form>
 </dialog>
-<dialog id="playroomDialog" class="playroom-dialog" aria-label="Playroom"></dialog>
 <dialog id="libraryMotionDialog" aria-labelledby="libraryMotionTitle">
   <div class="modal-head"><h2 id="libraryMotionTitle"></h2><button type="button" class="close icon-button" aria-label="Close motion preview" autofocus><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
   <div class="library-motion-stage"><canvas id="libraryMotionCanvas" aria-hidden="true"></canvas><p id="libraryMotionStatus" role="status" hidden></p></div>

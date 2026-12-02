@@ -1,9 +1,11 @@
 import AppKit
 import MetalKit
+import simd
 
 final class FieldRenderer: NSObject, WallpaperRenderer {
     private struct Uniforms {
         var geometry, pointer, audio, ink, accent, shading: SIMD4<Float>
+        var musicInk: SIMD2<Float>
     }
 
     private struct WaveInput {
@@ -117,11 +119,18 @@ final class FieldRenderer: NSObject, WallpaperRenderer {
 
         let input = settings.tracksPointer ? pointer : SIMD3<Float>(0.5, 0.5, 0)
         let (ink, accent) = settings.palette.colors
+        var musicInk = SIMD2<Float>.zero
+        if settings.fieldStyle == "ripple", settings.tracksMusic, settings.palette != .mono {
+            let bass = simd_smoothstep(Float(0.25), Float(0.82), audio.x - 0.3 * audio.y)
+            musicInk = [bass * simd_smoothstep(Float(0.17), Float(0.74), audio.w),
+                        simd_smoothstep(Float(0.035), Float(0.34), audio.z)]
+        }
         var uniforms = Uniforms(
             geometry: [aspect, Float(time), Float(settings.seed == 0 ? 17 : settings.seed), style],
             pointer: [input.x, input.y, input.z, 0], audio: settings.tracksMusic ? audio : .zero,
             ink: ink, accent: accent,
-            shading: [settings.glow, Float(rows), settings.usesWaves && settings.palette == .original ? 1 : 0, 0]
+            shading: [settings.glow, Float(rows), settings.usesWaves && settings.palette == .original ? 1 : 0, 0],
+            musicInk: musicInk
         )
 
         let grid = MTLRenderPassDescriptor()
@@ -244,6 +253,22 @@ extension FieldRenderer {
             reference = first
             pointed = try sample(surface, at: 0, pointer: [0.8, 0.4, 1])
             reacted = try sample(surface, at: 0, audio: sound.bands)
+        }
+        if settings.fieldStyle == "ripple" {
+            let bass = try sample(surface, at: 0, audio: [0.95, 0, 0, 0.85])
+            let treble = try sample(surface, at: 0, audio: [0, 0, 0.6, 0.5])
+            if settings.tracksMusic, settings.palette != .mono {
+                func redMinusBlue(_ pixel: UInt32) -> Int {
+                    Int((pixel >> 16) & 255) - Int(pixel & 255)
+                }
+                let copper = bass.lazy.filter { redMinusBlue($0) > 70 }.count
+                let cyan = treble.lazy.filter { redMinusBlue($0) < -70 }.count
+                guard copper > 100, cyan > 100, bass[0] == first[0], treble[0] == first[0] else {
+                    throw RenderSetupError("Ripple music ink missing from the wave crests.")
+                }
+            } else if !settings.tracksMusic, (bass != first || treble != first) {
+                throw RenderSetupError("Ripple responded to sound outside Music mode.")
+            }
         }
         let portrait = try testSurface(width: 480, height: 800, storage: storage)
         let resized = try sample(portrait, at: 0)

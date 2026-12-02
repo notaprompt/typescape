@@ -131,6 +131,7 @@ function selectionFixture(assets) {
   const { prepare, openLibrary } = runInNewContext(selection + library + '\n({ prepare: prepareSelection, openLibrary });', {
     state,
     libraryTab: 'presets',
+    playroom: undefined,
     byId(id) {
       if (!controls.has(id)) controls.set(id, { classList: { toggle() {} }, setAttribute() {} });
       return controls.get(id);

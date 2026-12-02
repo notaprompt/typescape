@@ -117,7 +117,7 @@ const QUIET_AUDIO = { bass: 0, mid: 0, high: 0, level: 0, beat: 0 };
 
 const PHOTO_RECIPE_INSTRUCTION = `Look at the attached photograph. Return JSON with exactly three treatments using the supplied schema. Keep the same subject and composition. Give each treatment a short title drawn from something visible. Choose a different print process for each: painted, ascii, dither, or creature (dense glyph print). Distinguish palettes and detail. Density is 40–140 for painted/ascii, 40–320 for dither/creature. Speed is 0–2; use 0.35 for subtle motion. Glow and grain are fractions from 0 to 1, e.g. 0.15, never percentages. When the user asks for motion, the first option must use drift or breathe with positive speed. These move the entire image gently; isolated objects cannot be animated. Keep atmosphere "none" unless snow, embers or glitter were explicitly requested. Preserve quiet areas. User direction: `;
 
-const RECIPE_INSTRUCTION = `Plan three distinct wallpaper recipes for this limited renderer. Return JSON only: {"scenes":[...]} with EXACTLY 3 objects. Each object: {"kind":"coast|forest|city|space|mountains|field","fieldStyle":"donut|knot|mobius|ribbon|vortex|contour|ripple|wake","renderMode":"ascii|dither","animation":"still|drift","interaction":"ambient|pointer|music","palette":"miami|mint|amber|ice|mono|original","density":180,"speed":0.6,"glow":0.35,"seed":17,"subject":"knight|none","title":"short title"}. Choose actual allowed values, not pipe-separated strings. Fields support real 3D donut, trefoil knot and Möbius surfaces, plus abstract Ribbon/Vortex/Contour and reactive Ripple/Wake. Dither is only available for donut, knot and mobius fields; other recipes use ASCII. 3D drift is a seamless rotation loop; still freezes motion. fieldStyle applies only to fields. Start interaction ambient unless pointer or music was explicitly requested; music capture requires the user to choose a source later. Honor requested palette, speed, detail and still/loop. Density 40-140 for scenery or 40-320 for fields, speed 0-2, glow 0-1, seed integer 0-999999. Only the small generic knight is available as a scenery character. Interpret ideas through these supported scenes and forms. You cannot draw arbitrary new objects, reconstruct 3D from photos, generate images, browse, or execute code. User concept: `;
+const RECIPE_INSTRUCTION = `First decide whether this limited renderer can actually depict the main subject AND its requested motion. For a subject it cannot draw or animate, return {"fit":"needs_original_art","scenes":[]}. A generic landscape with a related title does not depict an independently moving subject. If the request fits, return {"fit":"supported","scenes":[...]} with exactly three recipes. Each object: {"kind":"coast|forest|city|space|mountains|field","fieldStyle":"donut|knot|mobius|ribbon|vortex|contour|ripple|wake","renderMode":"ascii|dither","animation":"still|drift","interaction":"ambient|pointer|music","palette":"miami|mint|amber|ice|mono|original","density":180,"speed":0.6,"glow":0.35,"seed":17,"subject":"knight|none","title":"short title"}. Choose actual allowed values, not pipe-separated strings. Fields support real 3D donut, trefoil knot and Möbius surfaces, plus abstract Ribbon/Vortex/Contour and reactive Ripple/Wake. Dither is only available for donut, knot and mobius fields; other recipes use ASCII. 3D drift is a seamless rotation loop; still freezes motion. fieldStyle applies only to fields. Start interaction ambient unless pointer or music was explicitly requested; music capture requires the user to choose a source later. Honor requested palette, speed, detail and still/loop. Density 40-140 for scenery or 40-320 for fields, speed 0-2, glow 0-1, seed integer 0-999999. Only the small generic knight is available as a scenery character. Only reinterpret an unsupported subject as an abstract form if the user explicitly asks for abstraction. You cannot draw arbitrary new objects, reconstruct 3D from photos, generate images, browse, or execute code. User concept: `;
 
 const STARTERS = [
   { asset: 'art/hollow-current.webp', title: 'Hollow Current', artMotion: 'hollow-current',
@@ -761,7 +761,8 @@ function updateEngineControls() {
   const artworkRetry = creatorSnapshot?.artworkRetry;
   const localPlanner = provider === 'ollama' && !artworkRetry;
   const localVision = localPlanner && state.engine.vision === true;
-  const chooseImageModel = artworkRetry && !photoMode && !isArtworkProvider(provider);
+  const imageEngine = isArtworkProvider(provider);
+  const chooseImageModel = artworkRetry && !photoMode && !imageEngine;
   const editingPhoto = photoMode && creatorSnapshot?.photoEditPrompt !== undefined;
   const editingScene = sceneSourceEditPrompt() !== undefined;
   const editingSource = editingPhoto || editingScene;
@@ -779,9 +780,10 @@ function updateEngineControls() {
     ? `Sends the reference photo and prompt to ${service}. Charges may apply.`
     : 'Choose an image model that accepts photos.';
   byId('generateReference').disabled = busy || !state.photo;
+  byId('recipePromptDisclosure').hidden = photoMode || editingScene || !!artworkRetry || imageEngine;
   const artworkDisclosure = byId('artworkPromptDisclosure');
-  artworkDisclosure.hidden = photoMode || editingScene || !isArtworkProvider(provider);
-  artworkDisclosure.textContent = service ? `Sends your prompt to ${service}. Charges may apply.` : '';
+  artworkDisclosure.hidden = photoMode || editingScene || !imageEngine;
+  artworkDisclosure.textContent = service ? `Sends your prompt to ${service} to generate a still image. Charges may apply.` : '';
   byId('generate').hidden = !!artworkRetry && photoMode;
   byId('generate').disabled = busy || incomplete;
   byId('generate').setAttribute('aria-busy', String(busy));
@@ -796,7 +798,9 @@ function updateEngineControls() {
   if (artworkRetry) title = artworkRetry.options.length === MAX_ARTWORK_OPTIONS
     ? `Replace Image ${artworkRetry.selected + 1}` : 'Try another image';
   byId('createTitle').textContent = title;
-  const label = editingSource ? 'Apply' : photoMode && state.photo ? 'Use photo' : photoMode || provider === 'local' ? 'Create' : 'Generate';
+  const sceneLabel = artworkRetry ? 'Generate' : imageEngine ? 'Generate still image'
+    : provider === 'local' ? 'Create 3 variations' : 'Plan 3 variations';
+  const label = editingSource ? 'Apply' : photoMode ? (state.photo ? 'Use photo' : 'Create') : sceneLabel;
   byId('generateLabel').textContent = importing ? 'Opening photo…'
     : state.busy ? (editingSource ? 'Applying…' : 'Creating…') : chooseImageModel ? 'Choose an image model' : label;
   byId('connectionLabel').textContent = editingScene || (editingPhoto && provider !== 'local') ? 'AI settings' : {
@@ -811,13 +815,13 @@ function setBusy(busy) {
   updateEngineControls();
 }
 
-async function requestAiScenes(prompt, engine, photo) {
+async function requestAiScenes(prompt, engine, photo, sourceScene) {
   const controller = new AbortController();
   generationController = controller;
   try {
     if (photo) {
       const reply = await requestAiText(PHOTO_RECIPE_INSTRUCTION + prompt, engine, controller, 'photo_treatments', photo.data);
-      return parseAiPhotoTreatments(reply, photo);
+      return parseAiPhotoTreatments(reply, photo, sourceScene);
     }
     return parseAiScenes(await requestAiText(RECIPE_INSTRUCTION + prompt, engine, controller));
   } finally {
@@ -1080,13 +1084,15 @@ async function generate({ reference = false } = {}) {
       await applySourceEdit(scene, prompt, sceneEditPrompt, revision, dialog);
       return;
     }
+    const sourceScene = referencePhoto && engine.provider === 'ollama' && creatorSnapshot?.photoEditPrompt !== undefined && state.scene.image === referencePhoto.data
+      ? editPhotoScene(draft, creatorSnapshot.photoEditPrompt, state.photo, state.scene) : undefined;
     const scenes = localPhoto
       ? localPhotoScenes(prompt, state.photo, state.scene)
       : engine.provider === 'local'
         ? localScenes(prompt, state.scene)
         : generatesArtwork
           ? await requestAiArtwork(prompt, engine, request, revision, referencePhoto?.data)
-          : await requestAiScenes(prompt, engine, referencePhoto);
+          : await requestAiScenes(prompt, engine, referencePhoto, sourceScene);
     if (!scenes || request !== generationRequest || state.revision !== revision) return;
     if (artworkRetry?.options.some(option => option.variants[0].image === scenes[0].image)) {
       notify('This image is already in the comparison. Try changing the prompt.');
@@ -1117,6 +1123,7 @@ function openLibrary(tab = libraryTab) {
   libraryTab = tab;
   openDialog('libraryDialog');
   const saved = tab === 'saved';
+  if (saved) playroom?.close();
   byId('collectionPanel').hidden = !saved;
   byId('starterSection').hidden = saved;
   for (const [id, selected] of [['presetTab', !saved], ['collectionTab', saved]]) {
@@ -1317,6 +1324,7 @@ async function previewLibraryMotion(title, load, openControl, opener) {
   pause.disabled = open.disabled = true;
   status.textContent = 'Loading preview…';
   status.hidden = false;
+  playroom?.close();
   openDialog('libraryMotionDialog');
   libraryThumbnails?.suspend(true);
   try {
@@ -2817,6 +2825,107 @@ function bindStudioVisibility() {
   }, { once: true });
 }
 
+function bindLibraryPlayroom() {
+  const library = byId('libraryDialog');
+  const host = byId('libraryPlayroomPreview');
+  const cards = [...library.querySelectorAll('[data-play-preview]')];
+  const applyButtons = [...library.querySelectorAll('[data-play-apply]')];
+  let room, opener, template, generation = 0, inView = true;
+  const syncVisibility = () => room?.setOccluded(studioOccluded || !inView);
+  const observer = new IntersectionObserver(entries => {
+    inView = entries.at(-1).isIntersecting;
+    syncVisibility();
+  });
+
+  function close(focus = false) {
+    ++generation;
+    const previous = opener;
+    opener = undefined;
+    observer.disconnect();
+    room?.dispose();
+    room = undefined;
+    host.replaceChildren();
+    host.hidden = true;
+    for (const button of cards) {
+      button.setAttribute('aria-expanded', 'false');
+      button.removeAttribute('aria-busy');
+    }
+    if (previous) {
+      libraryThumbnails?.suspend(document.hidden);
+      if (focus && library.open) previous.focus({ preventScroll: true });
+    }
+  }
+
+  function apply(packet) {
+    const { title, pace } = packet.study;
+    return applyLiveScene({ kind: 'playroom', study: packet, title, animation: 'drift', speed: pace, interaction: 'pointer' });
+  }
+
+  async function loadTemplate() {
+    const [response] = await Promise.all([fetch('playroom.html'), import('./playroom-engine.js'),
+      import('./playroom-review.js'), import('./playroom.js')]);
+    if (!response.ok) throw Error('Could not load Playroom.');
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const root = page.querySelector('[data-playroom]');
+    if (!root) throw Error('Could not load the playfield.');
+    return document.importNode(root, true);
+  }
+
+  for (const button of cards) button.addEventListener('click', async () => {
+    if (opener === button) { close(true); return; }
+    close();
+    opener = button;
+    const request = generation;
+    button.setAttribute('aria-busy', 'true');
+    try {
+      template ??= loadTemplate().catch(error => { template = undefined; throw error; });
+      const root = (await template).cloneNode(true);
+      if (request !== generation || !library.open) return;
+      const mode = button.dataset.playPreview;
+      root.querySelector('[data-pr="close"]').textContent = 'Close preview';
+      host.append(root);
+      host.hidden = false;
+      inView = true;
+      room = globalThis.mountTypescapePlayroom(root, {
+        initialMode: mode, close: () => close(true), occluded: studioOccluded, apply: native ? apply : undefined,
+        onMode(selected) {
+          for (const card of cards) card.setAttribute('aria-expanded', String(card.dataset.playPreview === selected));
+          opener = cards.find(card => card.dataset.playPreview === selected);
+          root.querySelector('#pr-heading').textContent = opener?.querySelector('strong').textContent || 'Playroom';
+        },
+      });
+      libraryThumbnails?.suspend(true);
+      observer.observe(root.querySelector('[data-pr="canvas"]'));
+      host.scrollIntoView({ block: 'nearest' });
+      root.querySelector('[data-pr="canvas"]').focus({ preventScroll: true });
+    } catch (error) {
+      if (request === generation) { close(true); reportError(error, 'Could not open the Playroom preview.'); }
+    } finally {
+      if (request === generation) button.removeAttribute('aria-busy');
+    }
+  });
+
+  if (native) for (const button of applyButtons) {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      for (const other of applyButtons) other.disabled = true;
+      try {
+        await Promise.all([import('./playroom-review.js'), import('./playroom.js')]);
+        if (!library.open || byId('starterSection').hidden) return;
+        const mode = button.dataset.playApply;
+        const packet = room ? room.packetForMode(mode) : globalThis.storedPlayroomPacket(mode);
+        await apply(packet);
+        notify('Live wallpaper set.');
+      } catch (error) { reportError(error, 'Could not set this wallpaper.'); }
+      finally { for (const other of applyButtons) other.disabled = false; }
+    });
+  }
+  library.addEventListener('cancel', event => {
+    if (opener) { event.preventDefault(); close(true); }
+  });
+  return { close, get active() { return Boolean(room); }, setOccluded: syncVisibility };
+}
+
 function bindControls() {
   bindPromptAssistant();
   byId('generate').addEventListener('click', () => {
@@ -2849,42 +2958,10 @@ function bindControls() {
   });
   byId('clearSavedSearch').addEventListener('click', clearSavedSearch);
   const motionDialog = byId('libraryMotionDialog');
-  const playDialog = byId('playroomDialog');
-  const playButton = byId('openPlayroom');
-  playButton.addEventListener('click', async () => {
-    playButton.disabled = true;
-    try {
-      if (!playDialog.firstElementChild) {
-        const [response] = await Promise.all([fetch('playroom.html'), import('./playroom-engine.js'),
-          import('./playroom-review.js'), import('./playroom.js')]);
-        if (!response.ok) throw Error('Could not load Playroom.');
-        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const root = page.querySelector('[data-playroom]');
-        if (!root) throw Error('Could not load the playfield.');
-        playDialog.append(document.importNode(root, true));
-      }
-      if (!byId('libraryDialog').open) return;
-      playroom = globalThis.mountTypescapePlayroom(playDialog.firstElementChild, {
-        close: () => playDialog.close(), occluded: studioOccluded,
-        apply: applyLiveScene && (packet => applyLiveScene({
-          kind: 'playroom', study: packet, title: packet.study.title, animation: 'drift', speed: packet.study.pace, interaction: 'pointer',
-        })),
-      });
-      libraryThumbnails?.suspend(true);
-      playDialog.showModal();
-    } catch (error) { reportError(error, 'Could not open Playroom.'); }
-    finally { playButton.disabled = false; }
-  });
-  playDialog.addEventListener('close', () => {
-    if (playDialog.open) return;
-    playroom?.dispose();
-    playroom = undefined;
-    libraryThumbnails?.suspend(document.hidden);
-    if (byId('libraryDialog').open) playButton.focus({ preventScroll: true });
-  });
+  playroom = bindLibraryPlayroom();
   byId('libraryDialog').addEventListener('close', () => {
     if (byId('libraryDialog').open) return;
-    playDialog.close();
+    playroom.close();
     motionDialog.close();
     releaseLibraryMotion();
     libraryThumbnails?.clear();
@@ -2911,7 +2988,7 @@ function bindControls() {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) motionDialog.close();
-    libraryThumbnails?.suspend(document.hidden || motionDialog.open || playDialog.open);
+    libraryThumbnails?.suspend(document.hidden || motionDialog.open || playroom.active);
   });
   const libraryTabs = [byId('presetTab'), byId('collectionTab')];
   libraryTabs.forEach((tab, index) => tab.addEventListener('keydown', event => {

@@ -497,7 +497,7 @@ async fn provider_generate(
     } else if treatments {
         ("You select photo treatments for the Typescape wallpaper renderer. Return only the requested JSON. Inspect the supplied image, keep its subject recognizable, and choose settings the renderer supports.", 3200)
     } else {
-        ("You are the scene planner for Typescape, a limited ASCII wallpaper renderer. Follow the requested JSON schema exactly. Return JSON only, never code, HTML, or markdown. Use only the renderer's supported scene types and settings. Do not claim you searched the web or generated an image.", 1800)
+        ("You are the scene planner for Typescape, a limited ASCII wallpaper renderer. Follow the requested JSON schema exactly. Return JSON only, never code, HTML, or markdown. If the main subject or requested independent motion is outside the renderer, return fit needs_original_art and an empty scenes array. Never substitute a vaguely related scene. Do not claim you searched the web or generated an image.", 1800)
     };
 
     let request = match provider.as_str() {

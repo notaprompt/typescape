@@ -107,22 +107,38 @@ export function validateScene(value, { allowImage = true } = {}) {
 function aiRecipeList(text, key) {
  const clean=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
  let data;try{data=JSON.parse(clean);}catch{throw Error('The model did not return a valid scene recipe. Try again or choose another model.');}
+ if (key === 'scenes' && data?.fit === 'needs_original_art') {
+  throw Error('This prompt needs original artwork or independently moving objects. Try a built-in form like Ripple, or choose a film in Library to restyle.');
+ }
  const values=Array.isArray(data)?data:data?.[key];
  if(!Array.isArray(values)||values.length!==3)throw Error('The model must return exactly three scene recipes.');
  return values;
 }
-export function parseAiScenes(text){
- return aiRecipeList(text,'scenes').map(s=>validateScene({...s,creatorCredit:undefined},{allowImage:false}));
+export function parseAiScenes(text) {
+  return aiRecipeList(text, 'scenes').map(recipe => {
+    const scene = validateScene({ ...recipe, creatorCredit: undefined }, { allowImage: false });
+    const form = scene.kind === 'field' ? scene.fieldStyle : scene.kind;
+    const label = form === 'mobius' ? 'Möbius' : form === 'knot' ? 'Trefoil'
+      : form[0].toUpperCase() + form.slice(1);
+    if (typeof recipe.title !== 'string' || !recipe.title.trim()) return { ...scene, title: label };
+    const existingPrefix = scene.title.split(' · ', 1)[0];
+    if (existingPrefix.toLowerCase() === label.toLowerCase()) return scene;
+    return { ...scene, title: `${label} · ${scene.title}`.slice(0, 70).trimEnd() };
+  });
 }
-export function parseAiPhotoTreatments(text, photo) {
+export function parseAiPhotoTreatments(text, photo, sourceScene) {
  if (!embeddedImage(photo?.data)) throw Error('Choose a photo before planning treatments.');
+ const source = sourceScene?.kind === 'image' && sourceScene.image === photo.data ? sourceScene : undefined;
+ const authoredMotion = source?.artMotion || source?.wingRig || source?.frames?.length === 2;
  const scenes = aiRecipeList(text,'treatments').map(treatment => {
   if (!treatment || !['painted','ascii','dither','creature'].includes(treatment.renderMode)) {
    throw Error('The model returned an unsupported photo treatment.');
   }
   const {title, renderMode, palette, density, charset, animation, speed, glow, grain, atmosphere} = treatment;
-  return validateScene({kind:'image', image:photo.data, creatorCredit:photo.creatorCredit, title, renderMode, palette, density, charset,
-   animation, speed, glow, grain, atmosphere, subject:'none', interaction:'ambient', preserveAccent:true});
+  return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title, renderMode, palette, density, charset,
+   artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing,
+   animation:authoredMotion ? source.animation : animation, speed:authoredMotion ? source.speed : speed,
+   glow, grain, atmosphere, subject:'none', interaction:source?.interaction ?? 'ambient', preserveAccent:source?.preserveAccent ?? true});
  });
  const names = scenes.map(scene => scene.title.toLowerCase());
  const reserved = new Set(names);

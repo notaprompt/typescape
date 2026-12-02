@@ -1,6 +1,5 @@
 .playroom-page { margin: 0; background: #e8e8dd; }
-.playroom, dialog.playroom-dialog { color-scheme: light; background: #e8e8dd; color: #1b3027; }
-dialog.playroom-dialog { width: min(1080px, calc(100vw - 36px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; border: 0; border-radius: 12px; overflow: auto; }
+.playroom { color-scheme: light; background: #e8e8dd; color: #1b3027; }
 .playroom { box-sizing: border-box; max-width: 1200px; margin: 0 auto; padding: clamp(16px, 3vw, 44px); font: 15px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; text-align: left; }
 .playroom *, .playroom *::before, .playroom *::after { box-sizing: border-box; }
 .playroom [hidden] { display: none !important; }
@@ -36,3 +35,23 @@ dialog.playroom-dialog { width: min(1080px, calc(100vw - 36px)); max-width: none
 @media (max-width:760px) { .playroom .pr-layout { grid-template-columns:1fr; } .playroom .pr-desk { border:0; border-top:1px solid #b1b7a9; padding:16px 0 0; } .playroom button { min-height:40px; } .playroom .pr-head { margin-bottom:14px; } }
 
 .playroom .pr-apply { margin-top:14px; background:#223b2d; color:#fbfaef; }
+
+
+.library-playroom { padding: 0 0 22px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
+.library-playroom h3 { font-size: 15px; font-weight: 550; margin: 0 0 12px; }
+.playroom-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.playroom-card { min-width: 0; }
+.playroom-card .starter img { height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; }
+.playroom-card .starter[aria-expanded=true] img { outline: 2px solid var(--accent); outline-offset: 2px; }
+.playroom-card .starter-meta { padding: 6px 0 2px; }
+.playroom-set { font-size: 13px; margin-top: 2px; }
+#libraryPlayroomPreview { margin-top: 14px; }
+#libraryPlayroomPreview .playroom { border-radius: 6px; padding: clamp(12px,2vw,24px); }
+#libraryPlayroomPreview .pr-wordmark, #libraryPlayroomPreview .pr-modes { display: none; }
+#libraryPlayroomPreview .pr-head { margin-bottom: 8px; padding-bottom: 8px; }
+#libraryPlayroomPreview .pr-frame { margin-top: 0; }
+@media (max-width:520px) {
+  .playroom-cards { gap: 8px; }
+  .playroom-card .starter-meta strong { font-size: 13px; }
+  .playroom-card .playroom-set { font-size: 12px; padding-inline: 0; }
+}

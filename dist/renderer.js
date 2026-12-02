@@ -704,6 +704,7 @@ uniform vec3 uInk;
 uniform vec3 uAccent;
 uniform vec3 uPointer;
 uniform vec4 uAudio;
+uniform vec2 uRippleMusic;
 uniform int uOriginal;
 const float PI=3.14159265359;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+uSeed*.371)*43758.5453123);}
@@ -812,6 +813,12 @@ void main(){
     tone=mix(vec3(.32,.54,.79),vec3(.93,.95,.88),smoothstep(.07,.6,lum));
     tone=mix(tone,vec3(1.,.4,.28),clamp(field.y*.86+uAudio.z*.16,0.,1.));
   }
+  if(uRippleMusic.x+uRippleMusic.y>0.){
+    float ridge=smoothstep(.035,.33,lum),front=clamp(.5+.5*field.z,0.,1.);
+    float copper=ridge*uRippleMusic.x*(.78+.2*front);
+    float cyan=ridge*uRippleMusic.y*(.94-.63*uRippleMusic.x*front);
+    tone=mix(mix(tone,vec3(1.,.29,.085),copper),vec3(.055,.78,1.),cyan);
+  }
   float strength=pow(lum,.45)*1.55;
   vec3 color=paper+tone*ink*strength;
   // Bloom remains cell-shaped so the surface reads as type at any scale.
@@ -820,6 +827,15 @@ void main(){
   float vignette=1.-.14*pow(length(vUV-.5),2.);
   fragColor=vec4(color*vignette,1.);
 }`;
+
+// The smoothed low end warms the crest and treble catches the opposite face.
+// Weights depend on sound energy; a quiet track returns to the selected ink.
+function rippleMusicInk(scene,audio){
+  if(scene.fieldStyle!=='ripple'||scene.interaction!=='music'||scene.palette==='mono'||!audio)return [0,0];
+  const bass=smoothstep((audio.bass-.3*audio.mid-.25)/.57)*smoothstep((audio.level-.17)/.57);
+  const treble=smoothstep((audio.high-.035)/.305);
+  return [bass,treble];
+}
 
 class FieldEngine {
   constructor(){
@@ -857,7 +873,7 @@ class FieldEngine {
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,1,1,0,gl.RGBA,gl.FLOAT,new Float32Array(4));this.waveOwner=null;this.waveVersion=-1;
-      this.uniforms={};for(const name of ['uAtlas','uWave','uGrid','uAspect','uTime','uSeed','uGlow','uStyle','uInk','uAccent','uPointer','uOriginal','uAudio'])this.uniforms[name]=gl.getUniformLocation(this.program,name);
+      this.uniforms={};for(const name of ['uAtlas','uWave','uGrid','uAspect','uTime','uSeed','uGlow','uStyle','uInk','uAccent','uPointer','uOriginal','uAudio','uRippleMusic'])this.uniforms[name]=gl.getUniformLocation(this.program,name);
       this.backend='webgl2';this.error=null;
     }catch(error){this.error=String(error.message||error);this.backend='canvas2d';this.release();}
     finally{for(const shader of shaders)gl.deleteShader(shader);}
@@ -891,6 +907,7 @@ class FieldEngine {
       }
       const u=this.uniforms;gl.uniform1i(u.uAtlas,0);gl.uniform1i(u.uWave,1);gl.uniform2f(u.uGrid,cols,rows);gl.uniform1f(u.uAspect,width/height);
       gl.uniform1f(u.uTime,Number(t)||0);gl.uniform1f(u.uSeed,scene.seed||17);gl.uniform1f(u.uGlow,Math.max(0,Math.min(1,scene.glow||0)));
+      gl.uniform2f(u.uRippleMusic,...rippleMusicInk(scene,audio));
       gl.uniform1i(u.uStyle,style);gl.uniform3fv(u.uInk,ink);gl.uniform3fv(u.uAccent,accent);gl.uniform3f(u.uPointer,pointer?.x??.5,pointer?.y??.5,pointer?.energy||0);gl.uniform4f(u.uAudio,audio?.bass||0,audio?.mid||0,audio?.high||0,audio?.level||0);gl.uniform1i(u.uOriginal,scene.palette==='original'?1:0);gl.drawArrays(gl.TRIANGLES,0,3);
       return this.canvas;
     }
@@ -923,7 +940,7 @@ class FieldEngine {
     return this.fallbackGrid={key,cols,rows,cw,ch,width,height,masks,image,pixels,background,coords,colorRamp,column:new Float32Array(cols*3*6)};
   }
   drawFallback(t,scene,width,height,w,h,requestedCols,style,ink,accent,wave=null,pointer=null,audio=null){
-    const key=[w,h,requestedCols,style,scene.palette,scene.seed,scene.glow,wave?.version,pointer?.x,pointer?.y,pointer?.energy,audio?.bass,audio?.mid,audio?.high,audio?.level].join('|');
+    const key=[w,h,requestedCols,style,scene.interaction,scene.palette,scene.seed,scene.glow,wave?.version,pointer?.x,pointer?.y,pointer?.energy,audio?.bass,audio?.mid,audio?.high,audio?.level].join('|');
     if(this.fallbackKey===key&&t===this.lastFallback&&this.fallbackWave===wave)return this.fallback;
     this.lastFallback=t;this.fallbackKey=key;this.fallbackWave=wave;
     const grid=this.prepareFallback(w,h,requestedCols,style,width/height);
@@ -943,6 +960,7 @@ class FieldEngine {
       const facing=Math.sin(xx*1.3+phase+k);column[i+5]=.7+.3*facing*facing;
     }
     const blendInk=[(accent[0]-ink[0])*255,(accent[1]-ink[1])*255,(accent[2]-ink[2])*255],baseInk=[ink[0]*255,ink[1]*255,ink[2]*255];
+    const [bassInk,trebleInk]=rippleMusicInk(scene,audio);
     const glyphPixels=cw*ch,sample=new Float32Array(4),pointerEnergy=pointer?.energy||0;
     const angle=style===0?-.13:style===1?-.28:.12,pc=Math.cos(angle),ps=Math.sin(angle);
     const pointX=((pointer?.x??.5)*2-1)*width/height,pointY=1-(pointer?.y??.5)*2,centerX=pc*pointX+ps*pointY,centerY=-ps*pointX+pc*pointY;
@@ -1005,6 +1023,14 @@ class FieldEngine {
         red=((.32+(.93-.32)*light)*(1-warm)+warm)*255*strength;
         green=((.54+(.95-.54)*light)*(1-warm)+.4*warm)*255*strength;
         blue=((.79+(.88-.79)*light)*(1-warm)+.28*warm)*255*strength;
+      }
+      if(bassInk+trebleInk>0){
+        const ridge=smoothstep((lum-.035)/.295),front=clamp(.5+.5*tangent,0,1);
+        const copper=ridge*bassInk*(.78+.2*front),cyan=ridge*trebleInk*(.94-.63*bassInk*front);
+        const base=(1-copper)*(1-cyan),warm=copper*(1-cyan),gain=255*strength;
+        red=red*base+gain*(warm+.055*cyan);
+        green=green*base+gain*(.29*warm+.78*cyan);
+        blue=blue*base+gain*(.085*warm+cyan);
       }
       const contour=style>=3?(1-smoothstep((lum-.12)/.43))*.38:0,edge=(tangent>.35?14:tangent<-.35?15:17)*glyphPixels;
       const m1=low*glyphPixels,m2=next*glyphPixels,start=(y*ch*grid.width+x*cw)*4;
