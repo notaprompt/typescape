@@ -47,7 +47,7 @@ async function initializeWallpaper() {
         previous = point;
         if (point) player.setPointer(point[0], point[1]);
         else player.clearPointer();
-      }
+      } else if (point) player.confirmPointer?.();
       const idle = now - lastChange >= POINTER_SETTLE_MS;
       timer = setTimeout(poll, idle ? POINTER_IDLE_MS : POINTER_ACTIVE_MS);
     }

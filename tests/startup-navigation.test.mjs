@@ -5,6 +5,29 @@ import { runInNewContext } from 'node:vm';
 
 const read = file => readFileSync(new URL(`../dist/${file}`, import.meta.url), 'utf8');
 
+test('Adjust focuses the first available setting and returns focus when closed', () => {
+  const app = read('app.js');
+  const controls = app.slice(app.indexOf("  byId('tuneButton').addEventListener('click'"), app.indexOf("  document.querySelectorAll('[data-prompt]"));
+  for (const [kind, firstSetting] of [['field', 'fieldStyle'], ['image', 'renderMode'], ['city', 'renderMode']]) {
+    const elements = new Map();
+    let focused = 'tuneButton';
+    const byId = id => {
+      if (!elements.has(id)) elements.set(id, Object.assign(new EventTarget(), {
+        hidden: id === 'inspector', dataset: {}, classList: { toggle() {}, remove() {} },
+        setAttribute() {}, focus() { focused = id; }, scrollIntoView() {},
+      }));
+      return elements.get(id);
+    };
+    runInNewContext(controls, { byId, state: { scene: { kind } } });
+    byId('tuneButton').dispatchEvent(new Event('click'));
+    assert.equal(byId('inspector').hidden, false);
+    assert.equal(focused, firstSetting);
+    byId('closeInspector').dispatchEvent(new Event('click'));
+    assert.equal(byId('inspector').hidden, true);
+    assert.equal(focused, 'tuneButton');
+  }
+});
+
 function startup() {
   const document = new EventTarget();
   runInNewContext(read('startup-navigation.js'), { document });

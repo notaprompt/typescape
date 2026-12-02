@@ -178,9 +178,12 @@ test('stationary Pointer samples settle and movement restores the active rate', 
   let point = [.2, .8];
   const state = openWallpaper({ snapshot: Promise.resolve(true), getPointer: async () => point });
   await flush();
+  let confirmations = 0;
+  state.player.confirmPointer = () => { confirmations++; };
   await state.tick();
   const activeDelay = state.nextDelay;
   for (let i = 0; i < 20; i++) await state.tick();
+  assert.ok(confirmations > 0, 'the same sampled position remains a current contact reference');
   assert.equal(state.player.points, 1);
   assert.ok(state.nextDelay >= activeDelay * 2);
 

@@ -277,6 +277,16 @@
       this.wake();
     }
 
+    // A successful stationary poll bounds the next sweep even after a long rest.
+    // Advance the ball to that observation without waking the field or supplying an impulse.
+    confirmPointer() {
+      if (this.mode !== 'football' || this.paused || this.disposed || !this.previous) return;
+      const t = this.now();
+      this.advanceFootball(t);
+      this.previous = { ...this.cursor, t };
+      this.ballTrace = [{ ...this.ball, t }];
+    }
+
     leave(e) {
       if (this.pointerId != null && e.pointerId !== this.pointerId) return;
       this.clearPointer();

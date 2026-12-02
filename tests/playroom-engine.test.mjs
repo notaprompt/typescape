@@ -245,3 +245,24 @@ test('a ball rolling into a parked pointer keeps going, and keyboard kicks requi
   r.engine.reset();r.pointer(242,144);r.key('Space',true);
   assert.equal(r.engine.lastKick,-Infinity);
 });
+
+test('a sampled parked desktop tip can kick on its first sweep without drawing or hitting while still', () => {
+  const r = room(), e = r.engine;
+  e.setPointer(231 / 512, .5);
+  r.advance(100);
+  for (let i = 0; i < 10; i++) {
+    e.confirmPointer();
+    assert.equal(e.lastKick, -Infinity);
+    assert.equal(r.frames.size, 0);
+    r.advance(100);
+  }
+  e.setPointer(277 / 512, .5);
+  assert.ok(e.ball.vx > 300);
+
+  e.reset();
+  e.setPointer(231 / 512, .5);
+  e.confirmPointer();
+  r.advance(1000);
+  e.setPointer(277 / 512, .5);
+  assert.equal(e.lastKick, -Infinity, 'an unobserved gap cannot create a kick');
+});

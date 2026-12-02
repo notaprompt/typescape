@@ -49,6 +49,7 @@ export function createPlayroomWallpaper(canvas, scene) {
     stop() { lastPoint = undefined; engine.setPaused(true); },
     canReact(input) { return input === 'pointer' && !engine.paused; },
     setPointer(x, y) { lastPoint = [x, y]; position(x, y); },
+    confirmPointer() { engine.confirmPointer(); },
     clearPointer() { lastPoint = undefined; engine.clearPointer(); },
     dispose() { observer.disconnect(); engine.dispose(); },
   };

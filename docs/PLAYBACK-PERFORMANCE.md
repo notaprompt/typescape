@@ -1,5 +1,20 @@
 # What a wallpaper costs to draw
 
+## Studio with the screen locked, 0.1.22
+
+On a MacBook Pro with an M5 Pro and 48 GB of unified memory, freshly reopened Studio and its three WebKit processes used about **76.1 MiB of physical memory** with the screen locked and the desktop wallpaper player stopped. Together they averaged **0.06% of one CPU core** over 14.1 seconds.
+
+| Process | Median physical footprint | Mean CPU, % of one core |
+| --- | ---: | ---: |
+| Studio | 27.1 MiB | 0.06% |
+| WebKit GPU | 12.4 MiB | 0.00% |
+| WebKit Networking | 4.5 MiB | 0.00% |
+| WebKit WebContent | 32.1 MiB | 0.00% |
+
+The measurement used 15 readings at roughly one-second intervals from macOS `proc_pid_rusage`. The memory total sums the four per-process medians. CPU uses elapsed user and system CPU time, rounded to two decimals. A visible animated editor, a running wallpaper, system composition and battery use each need a separate measurement.
+
+## Offscreen Metal rendering, 0.1.17
+
 I measured six Library wallpapers on a MacBook Pro with an M5 Pro, a 20-core GPU and 48 GB of unified memory, running macOS 26.6.2. Each test used the Metal helper from the 0.1.17 arm64 release build, with the preset’s original settings at 3456 × 2234 pixels.
 
 | Wallpaper | Frame time, p95 | Peak helper footprint |
@@ -13,7 +28,9 @@ I measured six Library wallpapers on a MacBook Pro with an M5 Pro, a 20-core GPU
 
 Each row spans three fresh launches. The helper warms up with 10 frames, then draws 120 frames into a private Metal texture. Frame timing includes command encoding and waiting for the GPU to finish. The scene clock advances at 30 Hz while the benchmark renders as fast as possible. Peak footprint comes from macOS `/usr/bin/time -l` over the helper’s whole lifetime, including startup.
 
-On the same Mac with the installed 0.1.18 Studio open in the background and the native wallpaper player stopped, Studio and its three WebKit processes had a combined median physical footprint of **175.6 MiB** (range 174.8–175.8 MiB). I sampled each process’s macOS physical-footprint counter once per second for 12 samples. This is an editor measurement. An active wallpaper and the system compositor have additional costs. Desktop frame pacing and battery life require a longer on-screen run.
+## Studio open in the background, 0.1.18
+
+On the same Mac with Studio open in the background and the native wallpaper player stopped, Studio and its three WebKit processes had a combined median physical footprint of **175.6 MiB** (range 174.8–175.8 MiB). I sampled each process’s macOS physical-footprint counter once per second for 12 samples. The editor state differed from the locked-screen test above.
 
 ## Try a scene on your Mac
 

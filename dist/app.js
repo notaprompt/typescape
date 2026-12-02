@@ -3042,6 +3042,10 @@ function bindControls() {
     byId('tuneButton').setAttribute('aria-expanded', String(open));
     byId('studioPanel').classList.toggle('tuning', open);
     byId('studioPanel').dataset.tuning = String(open);
+    if (open) {
+      byId(state.scene.kind === 'field' ? 'fieldStyle' : 'renderMode').focus({ preventScroll: true });
+      byId('inspector').scrollIntoView({ block: 'nearest' });
+    } else byId('tuneButton').focus();
   });
   byId('closeInspector').addEventListener('click', () => {
     byId('inspector').hidden = true;

@@ -34,7 +34,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
 1. Open [Studio on localhost](http://127.0.0.1:8080). Choose **Library → Ripple**.
-2. Select **Pointer** and drag through the water. For sound, switch to **Music** and choose **Open audio**, **Microphone**, or **System audio** on Mac. Kicks make wide rings, sustained mids draw a current, and bright attacks send small pairs across the water. If your speakers are quiet, try **Mic sensitivity → +6 dB**.
+2. Select **Pointer** and drag through the water. For sound, switch to **Music**, then choose an input. **Open audio** plays a local file. **Microphone** listens to the room. **System audio** on Mac listens to what's playing on the computer. A supported browser offers **Share tab audio**. For a quiet mic, try **Mic sensitivity → +6 dB**, then **+12 dB** if the level meter still barely moves. Kicks make wide rings and bright attacks send small pairs across the water.
 3. For your own picture, choose **New → Photo → Add photo → Use photo**. In **Adjust**, set **Render** to **Creature** and **Characters** to **Braille**. To keep a loop, choose **Export → GIF maker → Make GIF → Download GIF**.
 
 To put a scene on your Mac desktop, build the app from a second terminal in the repo root.
@@ -59,9 +59,17 @@ Same frame from *Hollow Current* in all three. Look at the lit windows and the r
 
 [See all six treatments full-size](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/#modes)
 
-In the Mac app, **AI → Ollama** connects to a model on your machine. I gave `qwen2.5vl:7b` one moth photo and asked for three treatments. [See the photo and all three results](docs/ollama-moth.jpg)
+## One prompt, two subjects
 
-Ollama picks settings for built-in scenes and photos. The train in *Last Service* comes from a painted carriage composited over a wet street. Its motion is part of the bundled film. [Watch the edit on Mac](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
+I gave `qwen2.5vl:7b` the same request twice in 0.1.22. First it got a heron standing on a flooded platform. Then I opened the Sodium print of *Last Service* and chose **Edit source**.
+
+> Keep the subject and its composition. In order: an amber ordered-dither print, an icy Braille dot print, and a painted print in the original colors. No snow, embers or glitter.
+
+[<img src="docs/ollama-photo-film.webp" width="640" alt="Signal Heron and the Last Service train side by side. The source, amber dither, ice Braille and original-color prints show the same bird, carriage windows and reflections in each row.">](docs/ollama-photo-film.webp)
+
+The heron keeps its reflection. The train keeps moving behind the columns at the same speed. Ollama picked the print settings locally. Studio applied them to the supplied picture or the existing film. [Watch the train move](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
+
+To try it, open **AI → Ollama** in the Mac app, select an installed vision model and choose **Connect**. Add a picture under **New → Photo** or open a Library image with **Edit source**, enter your prompt, then choose **Plan photo looks with Ollama**. [Earlier moth study](docs/ollama-moth.jpg)
 
 Local editing and exports work offline. For a new still image, Studio can send your prompt and attached reference to OpenAI or OpenRouter using your own key.
 
