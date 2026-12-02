@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStudioDraft, readStudioDraft } from '../dist/studio-draft.js';
+import { createStudioDraft, readStudioDraft, treatmentSettings } from '../dist/studio-draft.js';
+import { validateScene } from '../dist/scene.js';
 
 const artwork = 'data:image/png;base64,AAAA';
 const photo = { kind: 'image', image: artwork, title: 'Draft photo', renderMode: 'painted' };
@@ -92,4 +93,33 @@ test('invalid generated comparison metadata leaves the primary studio edit avail
   const restored = readStudioDraft(draft);
   assert.equal(restored.prompts[0], 'Keep this draft');
   assert.equal(restored.comparison, undefined);
+});
+
+test('Reset keeps each treatment’s authored settings through recovery without copying artwork', () => {
+  const authored = validateScene({ ...photo, palette: 'original', framing: [1, 0, 1], grain: 0, glow: 0, speed: 1 });
+  const alternate = validateScene({ ...authored, title: 'Lantern · Amber', palette: 'amber', renderMode: 'dither', density: 260 });
+  const edited = validateScene({ ...authored, framing: [.3, .5, 1.4], palette: 'ice' });
+  const comparison = { selected: 0, options: [
+    { prompt: 'lantern', usesReference: true },
+    { prompt: 'another lantern', usesReference: false, variants: [edited], selected: 0,
+      treatmentDefaults: [treatmentSettings(alternate)] },
+  ] };
+  const draft = createStudioDraft({ variants: [edited, authored], selected: 0, paused: false, comparison,
+    treatmentDefaults: [authored, alternate].map(treatmentSettings) });
+  const serialize = JSON.stringify(draft);
+  assert.equal(serialize.split(artwork).length - 1, 2, 'once for each comparison option, never in a baseline');
+  const restored = readStudioDraft(JSON.parse(serialize));
+  assert.deepEqual(validateScene({ ...restored.variants[0], ...restored.treatmentDefaults[0] }), authored);
+  assert.deepEqual(validateScene({ ...restored.variants[1], ...restored.treatmentDefaults[1] }), alternate);
+  assert.deepEqual(restored.comparison.options[1].treatmentDefaults[0], treatmentSettings(alternate));
+});
+
+test('older drafts reset to their matching saved treatment or their recovered working settings', () => {
+  const original = validateScene({ ...photo, palette: 'amber' });
+  const edit = validateScene({ ...original, palette: 'ice', framing: [.25, .5, 1.5] });
+  const elsewhere = validateScene({ ...original, image: 'data:image/webp;base64,BBBB' });
+  const draft = createStudioDraft({ variants: [edit, edit, edit], selected: 0, paused: false,
+    savedVersions: [{ id: 'photo', scene: original }, { id: 'other-photo', scene: elsewhere }] });
+  delete draft.treatmentDefaults;
+  assert.deepEqual(readStudioDraft(draft).treatmentDefaults, [original, edit, edit].map(treatmentSettings));
 });

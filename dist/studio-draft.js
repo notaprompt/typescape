@@ -1,10 +1,18 @@
-import { boundedPrompt, MAX_SCENE_ART_LENGTH, storedSourcePrompt } from './scene.js';
+import { boundedPrompt, CENTERED_FRAMING, MAX_SCENE_ART_LENGTH, storedSourcePrompt, validateScene } from './scene.js';
 import { createScenePack, readScenePack } from './scene-pack.js';
 
 const MAX_VARIATIONS = 3;
 export const MAX_ARTWORK_OPTIONS = 3;
 
-function packDraft({ variants, selected, prompts = [], savedVersions = [] }) {
+// Keep only editable settings and their display name. A reset never restores old artwork or a source prompt.
+export function treatmentSettings(scene) {
+  const { title, fieldStyle, renderMode, palette, charset, density, animation, speed, glow, grain,
+    atmosphere, interaction, framing = CENTERED_FRAMING } = scene;
+  return { title, fieldStyle, renderMode, palette, charset, density, animation, speed, glow, grain,
+    atmosphere, interaction, framing };
+}
+
+function packDraft({ variants, selected, prompts = [], savedVersions = [], treatmentDefaults }) {
   const scenes = [...variants];
   const links = variants.map((_, index) => {
     const saved = savedVersions[index];
@@ -16,6 +24,7 @@ function packDraft({ variants, selected, prompts = [], savedVersions = [] }) {
     selected,
     links,
     prompts: variants.map((_, index) => storedSourcePrompt(prompts[index])),
+    ...(treatmentDefaults && { treatmentDefaults: treatmentDefaults.map(treatmentSettings) }),
   };
 }
 
@@ -56,7 +65,17 @@ function unpackDraft(draft) {
     }
     return { id: link.id, scene: scenes[link.index], prompt: storedSourcePrompt(link.prompt) };
   });
-  return { variants: scenes.slice(0, variantCount), selected, savedVersions, prompts: prompts.map(storedSourcePrompt) };
+  const variants = scenes.slice(0, variantCount);
+  const treatmentDefaults = variants.map((scene, index) => {
+    const stored = draft.treatmentDefaults?.[index];
+    if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+      return treatmentSettings(validateScene({ ...scene, ...treatmentSettings(stored) }));
+    }
+    // Older drafts only have a baseline for a variation linked to a saved scene.
+    const saved = savedVersions[index]?.scene;
+    return treatmentSettings(saved && saved.kind === scene.kind && saved.image === scene.image ? saved : scene);
+  });
+  return { variants, selected, savedVersions, treatmentDefaults, prompts: prompts.map(storedSourcePrompt) };
 }
 
 function unpackComparison(comparison, active) {

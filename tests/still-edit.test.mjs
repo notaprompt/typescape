@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as scenes from '../dist/scene.js';
+import { treatmentSettings } from '../dist/studio-draft.js';
 
 const photo = { name: 'Print', data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' };
 const base = { animation: 'still', speed: 0, palette: 'mono', seed: 53, title: 'Still print' };
@@ -44,4 +45,20 @@ test('Adjust motion uses the same transition while palette changes keep a still 
   adjust({ animation: 'still' });
   assert.equal(state.scene.animation, 'still');
   assert.equal(state.scene.speed, scenes.DEFAULT_SCENE.speed);
+});
+
+test('Adjust Reset restores the selected treatment and keeps the current source and other variation', () => {
+  const source = readFileSync(new URL('../dist/app.js', import.meta.url), 'utf8');
+  const handler = source.slice(source.indexOf("byId('resetControls').addEventListener"), source.indexOf("byId('pause').addEventListener"));
+  const original = scenes.validateScene({ ...frozenPhoto, title: 'My lantern', palette: 'mint', renderMode: 'painted',
+    framing: [1, 0, 1], density: 136, grain: 0, glow: 0, speed: 1 });
+  const state = { selected: 1, scene: { ...original, palette: 'ice', renderMode: 'dither', framing: [.5,.5,2] },
+    treatmentDefaults: [treatmentSettings(frozenPhoto), treatmentSettings(original)], prompts: ['First', 'My light'] };
+  let reset;
+  runInNewContext(handler, { state, byId: () => ({ addEventListener: (_, callback) => { reset = callback; } }),
+    updateScene: next => { state.scene = scenes.validateScene(next); }, renderVariants() {} });
+  reset();
+  assert.deepEqual(state.scene, original);
+  assert.deepEqual(state.prompts, ['First', 'My light']);
+  assert.deepEqual(state.treatmentDefaults[0], treatmentSettings(frozenPhoto));
 });

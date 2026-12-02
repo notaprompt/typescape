@@ -55,11 +55,39 @@ test('a bundled card loads its own small image and leaves the original expressio
   assert.equal(card.frames.length, 0);
   assert.equal(card.animation, 'breathe');
   assert.equal(await load(wolf, { thumbnail: true }), card);
-  const full = await load(wolf);
+  const [full, overlapping] = await Promise.all([load(wolf), load(wolf)]);
+  assert.equal(overlapping, full);
   assert.equal(full.image, wolf.asset);
   assert.deepEqual([...full.frames], wolf.frameAssets);
   assert.equal(full.animation, 'growl');
   assert.deepEqual(requests, ['art/wolf-rest-thumb.webp', wolf.asset, ...wolf.frameAssets]);
+  const reopened = await load(wolf);
+  assert.deepEqual([...reopened.frames], wolf.frameAssets);
+  assert.equal(await load(wolf, { thumbnail: true }), card);
+  assert.deepEqual(requests, ['art/wolf-rest-thumb.webp', wolf.asset, ...wolf.frameAssets, wolf.asset, ...wolf.frameAssets]);
+});
+
+test('a failed original or thumbnail read can be retried after overlapping requests settle', async () => {
+  for (const thumbnail of [false, true]) {
+    let reads = 0;
+    const load = runInNewContext(`${artworkLoader}\nloadArtwork;`, {
+      artworkCache: new Map(), DEFAULT_SCENE: {}, validateScene: scene => scene,
+      loadEmbeddedArtwork: async asset => {
+        if (++reads === 1) throw Error('Artwork unavailable');
+        return asset;
+      },
+    });
+    const artwork = { asset: 'art/fox.webp' };
+    const results = await Promise.allSettled([load(artwork, { thumbnail }), load(artwork, { thumbnail })]);
+    for (const result of results) {
+      assert.equal(result.status, 'rejected');
+      assert.match(result.reason.message, /Artwork unavailable/);
+    }
+    assert.equal(reads, 1);
+    const retried = await load(artwork, { thumbnail });
+    assert.equal(retried.image, thumbnail ? 'art/fox-thumb.webp' : artwork.asset);
+    assert.equal(reads, 2);
+  }
 });
 
 test('bundled portrait card images retain their authored blink cycle', () => {

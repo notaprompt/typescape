@@ -1,6 +1,6 @@
 import { observeThumbnails } from './library-thumbnails.js';
 import { openCollection } from './collection-store.js';
-import { createStudioDraft, MAX_ARTWORK_OPTIONS, readStudioDraft } from './studio-draft.js';
+import { createStudioDraft, MAX_ARTWORK_OPTIONS, readStudioDraft, treatmentSettings } from './studio-draft.js';
 import { closestPhotoAspect, encodePhoto, imageDataURL, photoDimensions, photoSourceType } from './photo-import.js';
 import { appendPromptDetail, artworkProviderPrompt, parsePromptSuggestions, promptSuggestions } from './prompt-suggestions.js';
 import { AsciiRenderer } from './renderer.js';
@@ -57,7 +57,7 @@ const FIELD_PRESETS = [
 
 const state = {
   scene: { ...FIELD_PRESETS[0] },
-  variants: [],
+  variants: FIELD_PRESETS.slice(0, 3).map(scene => validateScene(scene)),
   prompts: [],
   savedVersions: [],
   selected: 0,
@@ -69,7 +69,7 @@ const state = {
   busy: false,
   revision: 0,
 };
-state.variants = FIELD_PRESETS.slice(0,3).map(scene => ({ ...scene }));
+state.treatmentDefaults = state.variants.map(treatmentSettings);
 
 let renderer;
 let collectionStore;
@@ -387,9 +387,9 @@ function writeStudioDraft(record, changePreference = false) {
 }
 
 function saveCurrentStudioDraft(changePreference = false) {
-  const { variants, selected, paused, savedVersions, prompts } = state;
+  const { variants, selected, paused, savedVersions, prompts, treatmentDefaults } = state;
   const comparison = artworkComparison?.options[artworkComparison.selected].variants === variants ? artworkComparison : undefined;
-  writeStudioDraft(createStudioDraft({ variants, selected, paused, savedVersions, prompts, comparison }), changePreference);
+  writeStudioDraft(createStudioDraft({ variants, selected, paused, savedVersions, prompts, treatmentDefaults, comparison }), changePreference);
 }
 
 function flushStudioDraft() {
@@ -416,6 +416,7 @@ async function restoreStudioDraft() {
   const active = draft.variants[draft.selected];
   await prepareSelection(active, artwork => {
     state.variants = draft.variants;
+    state.treatmentDefaults = draft.treatmentDefaults;
     state.selected = draft.selected;
     state.scene = active;
     state.paused = reducedMotion || draft.paused;
@@ -617,7 +618,7 @@ function studioPreview(canvas, scene, options) {
 
 function rememberArtworkSelection(comparison) {
   Object.assign(comparison.options[comparison.selected], {
-    selected: state.selected, savedVersions: state.savedVersions, prompts: state.prompts,
+    selected: state.selected, savedVersions: state.savedVersions, prompts: state.prompts, treatmentDefaults: state.treatmentDefaults,
   });
 }
 
@@ -642,6 +643,7 @@ function selectArtwork(comparison, index, control) {
     rememberArtworkSelection(comparison);
     comparison.selected = index;
     state.variants = option.variants;
+    state.treatmentDefaults = option.treatmentDefaults;
     state.selected = option.selected;
     state.savedVersions = option.savedVersions.map(currentSavedVersion);
     state.prompts = option.prompts;
@@ -1019,6 +1021,7 @@ async function applySourceEdit(scene, prompt, previousPrompt, revision, dialog) 
     if (prompt !== previousPrompt) state.prompts[state.selected] = prompt || null;
     if (changed) {
       if (scene.image !== previous.image) artworkComparison = undefined;
+      state.treatmentDefaults[state.selected] = treatmentSettings(scene);
       updateScene(scene, { artwork });
       renderVariants();
     } else {
@@ -1089,6 +1092,7 @@ async function generate({ reference = false } = {}) {
     await prepareSelection(scenes[0], artwork => {
       if (generatesArtwork) addArtworkOption(scenes, prompt, referencePhoto, artworkRetry);
       state.variants = scenes;
+      state.treatmentDefaults = scenes.map(treatmentSettings);
       state.prompts = scenes.map(() => draft || null);
       state.savedVersions = [];
       state.selected = 0;
@@ -1177,6 +1181,7 @@ function updateExpressionPhotos(sourceVisible) {
 function openLibraryScene(scene, variants, options) {
   return prepareSelection(scene, artwork => {
     state.variants = variants;
+    state.treatmentDefaults = variants.map(variant => treatmentSettings(validateScene(variant)));
     state.savedVersions = options?.savedRecord ? [options.savedRecord] : [];
     state.selected = 0;
     state.prompts = options?.savedRecord ? variants.map(() => options.savedRecord.prompt) : [];
@@ -1368,6 +1373,7 @@ function finishSavedRename(item, scene) {
     if (draft?.title !== item.scene.title) continue;
     const renamed = { ...draft, title: scene.title };
     state.variants[index] = renamed;
+    state.treatmentDefaults[index] = { ...state.treatmentDefaults[index], title: scene.title };
     if (!artworkComparison) {
       const button = byId('variations').children[index];
       button.setAttribute('aria-label', renamed.title);
@@ -1763,7 +1769,10 @@ async function loadArtwork(artwork, { thumbnail = false } = {}) {
       });
     })();
     artworkCache.set(asset, pending);
-    pending.catch(() => artworkCache.delete(asset));
+    // Thumbnails are reused across library visits. The active scene owns its full-size images.
+    const release = () => artworkCache.delete(asset);
+    if (thumbnail) pending.catch(release);
+    else pending.then(release, release);
   }
   return artworkCache.get(asset);
 }
@@ -2896,8 +2905,7 @@ function bindControls() {
     });
   }
   byId('resetControls').addEventListener('click', () => {
-    const animation = state.scene.frames.length === 2 ? 'growl' : state.scene.wingRig ? 'wingbeat' : 'drift';
-    updateScene({ ...state.scene, density: state.scene.kind === 'field' || ['creature', 'dither'].includes(state.scene.renderMode) ? 220 : 100, charset: 'mixed', animation, atmosphere: 'none', speed: .6, glow: 0.35, grain: 0.3, framing: CENTERED_FRAMING });
+    updateScene({ ...state.scene, ...state.treatmentDefaults[state.selected] });
     renderVariants();
   });
   byId('pause').addEventListener('click', togglePause);

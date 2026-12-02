@@ -1,8 +1,8 @@
-// The toolbar can receive clicks while Studio loads its modules and recovery draft.
+// Studio navigation is visible while its modules and recovery draft load.
 (() => {
   let pending;
   function remember(event) {
-    const button = event.target.closest?.('.header-actions button');
+    const button = event.target.closest?.('.header-actions button, #editSource, #tuneButton');
     if (button) pending = button;
   }
   document.addEventListener('click', remember);
