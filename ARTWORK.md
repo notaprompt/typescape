@@ -1,8 +1,10 @@
 # Artwork in Typescape
 
-The MIT license covers the app code and its documentation. These terms cover the media in `dist/art/`, the artwork embedded in `packs/`, the app icons in `src-tauri/icons/`, the Ripple recording in the README, the Hollow Current treatment previews in `docs/hollow-current/`, and the Moonlit moth comparison in `docs/ollama-moth.jpg`.
+The MIT license covers the app code and its documentation. These terms cover the media in `dist/art/`, the artwork embedded in `packs/`, the app icons in `src-tauri/icons/`, the Ripple GIF and the [Pointer and Music demo](docs/ripple-pointer-music.mp4) in the README, the Hollow Current treatment previews in `docs/hollow-current/`, and the Moonlit moth comparison in `docs/ollama-moth.jpg`.
 
 You can download, display, and adapt the Typescape artwork for your own wallpapers. You can also copy and share it as part of Typescape or a fork, including working builds. Keep this file and the artist credits with those copies. For permission to sell or redistribute the Typescape artwork as a standalone collection, please open an issue. These permissions apply to rights held by the project. The sources below keep their own terms.
+
+The Ripple demo uses the original instrumental *Night Shift*. [Timed captions](docs/ripple-pointer-music.vtt)
 
 ## Sources
 

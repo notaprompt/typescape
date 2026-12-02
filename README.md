@@ -4,7 +4,9 @@ i wanted my cursor to leave a wake behind my desktop icons. ended up teaching th
 
 [![A cursor cuts through a dark field of glyphs. Bright rings spread out behind it.](docs/ripple.gif)](https://typescape-wallpapers.adc-acampos.chatgpt.site/#ripple-copper)
 
-[Try Ripple](https://typescape-wallpapers.adc-acampos.chatgpt.site/#ripple-copper) · [Watch an edit of Last Service on the Mac](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
+Mouse first. Then the beat comes in. Bass turns the rings copper, and the high notes catch the edges in cyan.
+
+[Watch Ripple with sound](https://typescape-wallpapers.adc-acampos.chatgpt.site/edits/ripple/) · [Download the clip](docs/ripple-pointer-music.mp4) · [Try it with your cursor](https://typescape-wallpapers.adc-acampos.chatgpt.site/#ripple-copper)
 
 Typescape is a wallpaper studio for Mac. Give it a photo, describe a scene, or pick one from the library. You can edit and export in a browser, too.
 
@@ -59,7 +61,7 @@ Same frame from *Hollow Current* in all three. Look at the lit windows and the r
 
 In the Mac app, **AI → Ollama** connects to a model on your machine. I gave `qwen2.5vl:7b` one moth photo and asked for three treatments. [See the photo and all three results](docs/ollama-moth.jpg)
 
-Ollama picks settings for built-in scenes and photos. The train in *Last Service* comes from a painted carriage composited over a wet street. Its motion is part of the bundled film.
+Ollama picks settings for built-in scenes and photos. The train in *Last Service* comes from a painted carriage composited over a wet street. Its motion is part of the bundled film. [Watch the edit on Mac](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
 
 Local editing and exports work offline. For a new still image, Studio can send your prompt and attached reference to OpenAI or OpenRouter using your own key.
 
