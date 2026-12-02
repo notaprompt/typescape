@@ -47,6 +47,14 @@ check_bundle() {
     [[ -f "$app/$helper/Contents/MacOS/TypescapeMetalDonut" ]] || fail 'The Typescape Metal helper is missing.'
 }
 
+check_arm64() {
+    local app=$1
+    /usr/bin/lipo -verify_arch arm64 "$app/Contents/MacOS/typescape" ||
+        fail 'The Typescape executable must include arm64 for the Apple silicon release.'
+    /usr/bin/lipo -verify_arch arm64 "$app/$helper/Contents/MacOS/TypescapeMetalDonut" ||
+        fail 'The Typescape Metal helper must include arm64 for the Apple silicon release.'
+}
+
 inspect_image() (
     local image=$1 mountpoint mounted=false app
     mountpoint=$(mktemp -d "${TMPDIR:-/tmp}/typescape-mount.XXXXXXXX")
@@ -64,8 +72,7 @@ inspect_image() (
     check_bundle "$app"
     /usr/bin/codesign --verify --deep --strict "$app"
     if [[ "${2:-}" = release ]]; then
-        /usr/bin/lipo -verify_arch arm64 "$app/Contents/MacOS/typescape"
-        /usr/bin/lipo -verify_arch arm64 "$app/$helper/Contents/MacOS/TypescapeMetalDonut"
+        check_arm64 "$app"
         /usr/sbin/spctl --assess --type execute --verbose=2 "$app"
     fi
     /usr/bin/hdiutil detach "$mountpoint" -quiet
@@ -127,9 +134,6 @@ output=$3
 [[ "$output" = *.dmg ]] || fail 'The destination must end in .dmg.'
 [[ ! -e "$output" && ! -L "$output" ]] || fail 'Choose a new output path. The destination already exists.'
 check_bundle "$source_app"
-if [[ "$mode" = release ]]; then
-    check_signing
-fi
 
 parent=$(cd "$(dirname "$output")" && pwd -P)
 output="$parent/$(basename "$output")"
@@ -150,6 +154,8 @@ trap cleanup EXIT
 app="$work/payload/Typescape.app"
 /usr/bin/ditto --norsrc --noextattr --noacl --noqtn "$source_app" "$app"
 if [[ "$mode" = release ]]; then
+    check_arm64 "$app"
+    check_signing
     /usr/bin/codesign --force --sign "$TYPESCAPE_DEVELOPER_ID" --timestamp --options runtime "$app/$helper"
     /usr/bin/codesign --force --sign "$TYPESCAPE_DEVELOPER_ID" --timestamp --options runtime \
         --entitlements "$root/src-tauri/Entitlements.plist" "$app"
@@ -185,6 +191,6 @@ publication=$(mktemp -d "$parent/.typescape-publish.XXXXXXXX")
 /bin/cp "$image" "$publication/Typescape.dmg"
 /usr/bin/cmp -s "$image" "$publication/Typescape.dmg"
 [[ ! -e "$output" && ! -L "$output" ]] || fail 'The requested output path appeared while packaging.'
-/bin/ln -h "$publication/Typescape.dmg" "$output"
+/bin/link "$publication/Typescape.dmg" "$output"
 keep_work=false
 printf '%s\n' "$output"
