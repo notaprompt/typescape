@@ -1,31 +1,41 @@
 # Typescape
 
-I wanted to drag my cursor through the water on my desktop and leave a wake. That’s how I ended up teaching dots to swim.
+i wanted my cursor to leave a wake behind my desktop icons. ended up teaching the dots to swim.
 
-Typescape is a wallpaper studio for the Mac. Start with a photo or a scene, try it in ASCII, Braille, dither, or paint, then let it run behind your desktop icons.
+[![A cursor cuts through a dark field of glyphs. Bright rings spread out behind it.](docs/ripple.gif)](https://typescape-wallpapers.adc-acampos.chatgpt.site/#ripple-copper)
 
-[![A cursor cuts a wake through a field of dots in Ripple](docs/ripple.gif)](https://typescape-wallpapers.adc-acampos.chatgpt.site/edits/ripple/)
+[Try Ripple](https://typescape-wallpapers.adc-acampos.chatgpt.site/#ripple-copper) · [Watch an edit of Last Service on the Mac](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
 
-[Try Ripple in your browser](https://typescape-wallpapers.adc-acampos.chatgpt.site/#ripple-copper) · [Watch a train go from Studio to desktop](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
+Typescape is a wallpaper studio for Mac. Give it a photo, describe a scene, or pick one from the library. You can edit and export in a browser, too.
 
 ```text
-photo or scene → treatment → motion → Mac wallpaper
-                                    ↳ PNG / GIF / video / live HTML
+photo / prompt / library
+          │
+          ▼
+        scene ── pick a treatment, tune the motion
+          ├── run behind your Mac icons
+          ├── export a PNG, GIF, video or animated HTML
+          └── save as scene JSON to edit again
 ```
+
+## Requirements
+
+- **Browser Studio** — Python 3 to serve the files locally.
+- **Mac app** — macOS 13 or later, Node.js 22+, npm, Rust stable and the Xcode command line tools.
 
 ## Quickstart
 
-From the repo root, serve the Studio with Python 3. The browser version works without installing anything else.
-
 ```sh
+git clone https://github.com/notaprompt/typescape.git
+cd typescape
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-Open [localhost:8080](http://127.0.0.1:8080). Choose **Library → Ripple**, set **React → Pointer**, and sweep the cursor across the water. Lift your hand and watch the rings travel.
+1. Open [Studio on localhost](http://127.0.0.1:8080). Choose **Library → Ripple**.
+2. Select **Pointer** and drag through the water. Stop moving for a second. The rings keep going.
+3. For your own picture, choose **New → Photo → Add photo → Use photo**. In **Adjust**, set **Render** to **Creature** and **Characters** to **Braille**. To keep a loop, choose **Export → GIF maker → Make GIF → Download GIF**.
 
-## On your Mac
-
-You’ll need Node.js 22 or newer, npm, stable Rust, and the Xcode command line tools. The deployment target is macOS 13. From the repo root, run:
+To put a scene on your Mac desktop, build the app from a second terminal in the repo root.
 
 ```sh
 npm ci
@@ -33,28 +43,37 @@ bash scripts/package-macos.sh build
 open src-tauri/target/release/bundle/macos/Typescape.app
 ```
 
-Choose **Set wallpaper** and close the Studio window. The scene keeps running behind your icons. Stop it or reopen Studio from the Typescape menu bar icon. [Memory and frame timings for six wallpapers](docs/PLAYBACK-PERFORMANCE.md)
+Choose **Set wallpaper**, then close the Studio window. The wallpaper keeps playing. Use the Typescape menu bar icon to stop it or get back to Studio.
 
-## A few scenes
+## The look
 
-| Last Service | Herbarium | Cypress Court |
+Same frame from *Hollow Current* in all three. Look at the lit windows and the reflection below them.
+
+| ASCII | Braille | Dither |
 | --- | --- | --- |
-| ![A train on an elevated line at night](dist/art/last-service-thumb.webp) | ![Pale branching seaweed on cyanotype blue](dist/art/herbarium-thumb.webp) | ![White steps and cypress trees in a blue courtyard](dist/art/cypress-court-thumb.webp) |
-| A late train crosses the viaduct. | The branches of an Anna Atkins cyanotype sway in a current. | Wait on the steps. A cat lives here. |
+| ![The reservoir shaded in rows of characters](docs/hollow-current/hollow-ascii-thumb.webp) | ![The same station windows picked out in dots](docs/hollow-current/hollow-braille-thumb.webp) | ![The same water broken into bands of dither](docs/hollow-current/hollow-dither-thumb.webp) |
 
-To use your own picture, choose **New → Photo**. Local editing and exports work offline. For local scene recipes, open **AI → Ollama**, choose an installed model, and click **Connect**. A vision model like `qwen2.5vl:7b` can suggest three treatments for your photo. OpenAI and OpenRouter can generate new artwork with your own key. Cloud generation sends your prompt and any attached reference to the provider you choose. [See one reference and three local Ollama treatments](docs/ollama-moth.jpg)
+[See all six treatments full-size](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/#modes)
 
-## Where to poke
+In the Mac app, **AI → Ollama** connects to a model on your machine. I gave `qwen2.5vl:7b` one moth photo and asked for three treatments. [See the photo and all three results](docs/ollama-moth.jpg)
 
-| If you want to change… | Start here |
+Ollama picks settings for built-in scenes and photos. The train in *Last Service* comes from a painted carriage composited over a wet street. Its motion is part of the bundled film.
+
+Local editing and exports work offline. For a new still image, Studio can send your prompt and attached reference to OpenAI or OpenRouter using your own key.
+
+## Inside the repo
+
+| Start here | What it does |
 | --- | --- |
-| What a dot does when the cursor passes | [Renderer](dist/renderer.js) |
-| What goes into a saved wallpaper | [Scene format](dist/scene.js) |
-| How the wallpaper sits behind Finder | [Mac window](src-tauri/native/wallpaper_window.m) |
-| How the pixel football feels off-center | [Playroom engine](dist/playroom-engine.js) · [Playtest notes](docs/PLAYTEST.md) |
+| [Renderer](dist/renderer.js) | Draws the dots and the wake that follows your cursor. |
+| [Scene format](dist/scene.js) | Holds the settings you can save, share and edit. |
+| [Mac window](src-tauri/native/wallpaper_window.m) | Places the wallpaper behind Finder’s icons. |
+| [Playroom engine](dist/playroom-engine.js) | Handles the collision when your cursor kicks the pixel football. |
 
-Run the Studio tests with `npm run check`. On macOS, run the native tests with `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib`.
+Run `npm run check` for the Studio tests. On Mac, run `cargo test --locked --manifest-path src-tauri/Cargo.toml --lib` for the native tests. [Memory and frame timings](docs/PLAYBACK-PERFORMANCE.md) · [Playroom notes](docs/PLAYTEST.md)
 
-## Credits and license
+If you’re here for the dots, I love how 0xSero builds a figure out of just two tones. [ascii-art](https://github.com/0xSero/ascii-art)
 
-The app code is MIT. The bundled artwork has separate terms. The rendering credits cover asciify, glif, and gifenc. [Code license](LICENSE) · [Artwork and photo credits](ARTWORK.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## License
+
+The app code is MIT. The bundled artwork has its own terms and artist credits. [Code license](LICENSE) · [Artwork](ARTWORK.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
