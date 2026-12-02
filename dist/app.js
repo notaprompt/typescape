@@ -3477,11 +3477,18 @@ function forwardLocalAudio(features) {
   return audioForwarding;
 }
 
+function showAudioLevels(features) {
+  byId('audioLevel').value = features.level;
+  byId('audioBass').value = features.bass;
+  byId('audioMid').value = features.mid;
+  byId('audioHigh').value = features.high;
+}
+
 function deliverAudio(value) {
   if (state.scene.kind !== 'field' || state.scene.interaction !== 'music') return;
   const features = audioFeatures(value);
   renderer.setAudio(features);
-  byId('audioLevel').value = features.level;
+  showAudioLevels(features);
   if (invoke && !nativeAudioActive && !nativeAudioPending && !nativeAudioStopping) {
     forwardLocalAudio(features);
   }
@@ -3502,8 +3509,9 @@ function showAudioState(value) {
   byId('audioName').textContent = value.status === 'loading' ? value.name || 'Connecting…' : value.name || (value.source === 'microphone' ? 'Microphone' : 'System audio');
   byId('audioPlay').hidden = value.source !== 'file' || value.status === 'loading';
   byId('audioPlay').textContent = value.status === 'paused' ? 'Play' : 'Pause';
-  byId('audioLevel').hidden = value.status !== 'playing';
-  if (value.status !== 'playing') byId('audioLevel').value = 0;
+  byId('audioMeters').hidden = value.status !== 'playing';
+  byId('micSensitivityControl').hidden = value.source !== 'microphone' || value.status !== 'playing';
+  if (value.status !== 'playing') showAudioLevels(QUIET_AUDIO);
   refreshAudioButtons();
 }
 
@@ -3633,7 +3641,10 @@ async function chooseAudio(source, file) {
       // delayed acknowledgement can arrive after another capture has begun.
       await invoke('start_system_audio');
     } else if (source === 'system') await input.startSystemAudio();
-    else if (source === 'microphone') await input.startMicrophone();
+    else if (source === 'microphone') {
+      input.setMicGainDb(Number(byId('micSensitivity').value));
+      await input.startMicrophone();
+    }
     else if (file) await input.loadFile(file);
   } catch (error) {
     if (request === musicRequest) {
@@ -3645,6 +3656,16 @@ async function chooseAudio(source, file) {
 }
 
 function bindAudioControls() {
+  const micSensitivity = byId('micSensitivity');
+  const gainKey = 'typescape.micGainDb';
+  try {
+    const saved = localStorage.getItem(gainKey);
+    if (['6', '12'].includes(saved)) micSensitivity.value = saved;
+  } catch { /* Storage can be unavailable in an offline browser. */ }
+  micSensitivity.addEventListener('change', () => {
+    audioInput?.setMicGainDb(Number(micSensitivity.value));
+    try { localStorage.setItem(gainKey, micSensitivity.value); } catch { /* Session setting still applies. */ }
+  });
   const systemAudio = byId('systemAudio');
   systemAudio.textContent = invoke ? 'System audio' : 'Share tab audio';
   if (invoke) {

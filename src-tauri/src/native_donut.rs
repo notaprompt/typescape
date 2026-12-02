@@ -176,15 +176,15 @@ impl Pose {
         let variation =
             ((seed.wrapping_mul(2_654_435_761) as f64 / 4_294_967_296.0 - 0.5) * 0.8) as f32;
         let [pointer_x, pointer_y, energy] = pointer;
-        let [bass, mid] = audio;
+        let [bass, mid] = audio.map(|band| band.clamp(0.0, 1.0));
         let energy = energy.clamp(0.0, 1.0);
         Self {
             angles: [
-                0.48 + 0.22 * drift + (pointer_y.clamp(0.0, 1.0) - 0.5) * energy * 2.85,
-                phase - 0.22 + variation + (pointer_x.clamp(0.0, 1.0) - 0.5) * energy * 4.20,
-                -0.22 + 0.21 * drift + mid.clamp(0.0, 1.0) * 0.1,
+                0.48 + 0.22 * drift + (pointer_y.clamp(0.0, 1.0) - 0.5) * energy * 2.85 + bass * 0.28,
+                phase - 0.22 + variation + (pointer_x.clamp(0.0, 1.0) - 0.5) * energy * 4.20 + mid * 0.34,
+                -0.22 + 0.21 * drift + mid * 0.32,
             ],
-            scale: 1.0 + bass.clamp(0.0, 1.0) * 0.045,
+            scale: 1.0 + bass * 0.12,
         }
     }
 }
@@ -253,6 +253,6 @@ mod tests {
         let reacted = Pose::at(0.0, 17, [1.0, 0.0, 1.0], [1.0, 1.0]);
         assert!(reacted.angles[0] < first.angles[0]);
         assert!(reacted.angles[1] > first.angles[1]);
-        assert_eq!(reacted.scale, 1.045);
+        assert_eq!(reacted.scale, 1.12);
     }
 }

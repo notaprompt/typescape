@@ -5,7 +5,7 @@ import simd
 final class FieldRenderer: NSObject, WallpaperRenderer {
     private struct Uniforms {
         var geometry, pointer, audio, ink, accent, shading: SIMD4<Float>
-        var musicInk: SIMD2<Float>
+        var musicInk: SIMD4<Float>
     }
 
     private struct WaveInput {
@@ -119,11 +119,13 @@ final class FieldRenderer: NSObject, WallpaperRenderer {
 
         let input = settings.tracksPointer ? pointer : SIMD3<Float>(0.5, 0.5, 0)
         let (ink, accent) = settings.palette.colors
-        var musicInk = SIMD2<Float>.zero
+        var musicInk = SIMD4<Float>.zero
         if settings.fieldStyle == "ripple", settings.tracksMusic, settings.palette != .mono {
-            let bass = simd_smoothstep(Float(0.25), Float(0.82), audio.x - 0.3 * audio.y)
-            musicInk = [bass * simd_smoothstep(Float(0.17), Float(0.74), audio.w),
-                        simd_smoothstep(Float(0.035), Float(0.34), audio.z)]
+            let gain = simd_smoothstep(Float(0.055), Float(0.445), audio.w)
+            let warm = simd_smoothstep(Float(-0.025), Float(0.245), audio.x - 0.58 * audio.y - 0.42 * audio.z)
+            let violet = simd_smoothstep(Float(0.015), Float(0.215), audio.y - max(audio.x, audio.z))
+            let cyan = simd_smoothstep(Float(-0.12), Float(0.11), audio.z - 0.65 * audio.x - 0.35 * audio.y)
+            musicInk = [warm * gain, violet * gain, cyan * simd_smoothstep(Float(0.08), Float(0.38), audio.z) * gain, 0]
         }
         var uniforms = Uniforms(
             geometry: [aspect, Float(time), Float(settings.seed == 0 ? 17 : settings.seed), style],

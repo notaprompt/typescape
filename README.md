@@ -34,7 +34,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
 1. Open [Studio on localhost](http://127.0.0.1:8080). Choose **Library → Ripple**.
-2. Select **Pointer** and drag through the water. Stop moving for a second. The rings keep going.
+2. Select **Pointer** and drag through the water. For sound, switch to **Music** and choose **Open audio**, **Microphone**, or **System audio** on Mac. Kicks make wide rings, sustained mids draw a current, and bright attacks send small pairs across the water. If your speakers are quiet, try **Mic sensitivity → +6 dB**.
 3. For your own picture, choose **New → Photo → Add photo → Use photo**. In **Adjust**, set **Render** to **Creature** and **Characters** to **Braille**. To keep a loop, choose **Export → GIF maker → Make GIF → Download GIF**.
 
 To put a scene on your Mac desktop, build the app from a second terminal in the repo root.

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AudioInput, createFeatureState, analyzeSamples } from '../dist/audio-input.js';
+import { AudioInput, createFeatureState, analyzeSamples, analyzeWaveform } from '../dist/audio-input.js';
 
 const silence = () => new Uint8Array(1024).fill(128);
-const wave = () => Uint8Array.from({ length: 1024 }, (_, i) => 128 + Math.round(Math.sin(i / 7) * 65));
+const wave = () => Uint8Array.from({ length: 1024 }, (_, i) => 128 + Math.round(Math.sin(2 * Math.PI * 93.75 * i / 48000) * 65));
 const spectrum = () => { const f = new Uint8Array(512); f.fill(225, 1, 5); return f; };
 
 test('audio envelopes respond to bass attacks, settle on sustained tones and decay after silence', () => {
@@ -25,6 +25,69 @@ test('feature analysis is finite and bounded for empty or malformed inputs', () 
   assert.deepEqual(analyzeSamples([], [], 0), { bass: 0, mid: 0, high: 0, level: 0, beat: 0 });
 });
 
+function tone(hz, db, { rate = 48000, stereo = false, dc = 0, phase = 0 } = {}) {
+  const state = createFeatureState(), frames = Math.round(rate / 30);
+  const left = new Float32Array(frames), right = stereo ? new Float32Array(frames) : null;
+  const amplitude = Math.SQRT2 * 10 ** (db / 20);
+  let result, firstBeat = 0, sustainBeat = 0;
+  for (let block = 0; block < 90; block++) {
+    for (let i = 0; i < frames; i++) {
+      left[i] = dc + amplitude * Math.sin(phase + 2 * Math.PI * hz * (block * frames + i) / rate);
+      if (right) right[i] = -left[i];
+    }
+    result = analyzeWaveform(left, rate, state, 1 / 30, right);
+    if (block < 3) firstBeat = Math.max(firstBeat, result.beat);
+    if (block > 45) sustainBeat = Math.max(sustainBeat, result.beat);
+  }
+  return { ...result, firstBeat, sustainBeat };
+}
+
+test('matched RMS gives comparable levels across bass, mids and treble, including opposite-phase stereo', () => {
+  for (const rate of [44100, 48000, 96000]) {
+    for (const [hz, band] of [[80, 'bass'], [800, 'mid'], [6500, 'high']]) {
+      const mono = tone(hz, -30, { rate, phase: 1.5 });
+      const stereo = tone(hz, -30, { rate, stereo: true, phase: 1.5 });
+      assert.ok(Math.abs(mono.level - 30/54) < .012);
+      assert.ok(mono[band] > .47);
+      assert.ok(Math.abs(mono.level - stereo.level) < 1e-9);
+      assert.ok(Math.abs(mono[band] - stereo[band]) < 1e-9);
+      assert.equal(mono.sustainBeat, 0, 'steady volume must not pump');
+      if (band !== 'bass') assert.equal(mono.firstBeat, 0, 'a bright attack alone is not a bass hit');
+    }
+  }
+});
+
+test('quiet real notes register, stationary offset and subfloor hum settle to true silence', () => {
+  const quietBass = tone(80, -42);
+  assert.ok(quietBass.level > .30 && quietBass.level < .35);
+  assert.ok(quietBass.firstBeat > .45);
+  assert.ok(tone(80, -54).level > .085);
+  assert.ok(tone(80, -18).level > quietBass.level + .40);
+  for (const signal of [tone(0, -Infinity, { dc: .012 }), tone(80, -66)]) {
+    for (const band of ['bass', 'mid', 'high', 'level', 'beat', 'firstBeat']) assert.equal(signal[band], 0);
+  }
+  for (const hz of [400, 500, 800, 6500]) assert.equal(tone(hz, -24, { phase: 1.5 }).firstBeat, 0);
+});
+
+test('a regular kick over a steady higher note produces one onset per kick', () => {
+  const rate = 48000, frames = rate / 30, state = createFeatureState(), pcm = new Float32Array(frames);
+  const hits = [];
+  let lastBeat = 0;
+  for (let block = 0; block < 120; block++) {
+    for (let i = 0; i < frames; i++) {
+      const t = (block * frames + i) / rate;
+      const kickTime = (t + .25) % .5;
+      pcm[i] = .04 * Math.sin(2 * Math.PI * 800 * t)
+        + (kickTime < .15 ? .17 * Math.exp(-kickTime / .045) * Math.sin(2 * Math.PI * 70 * kickTime) : 0);
+    }
+    const { beat } = analyzeWaveform(pcm, rate, state);
+    if (beat > lastBeat + .1) hits.push(block / 30);
+    lastBeat = beat;
+  }
+  assert.equal(hits.length, 8);
+  hits.forEach((time, index) => assert.ok(Math.abs(time - (.25 + .5 * index)) < .05));
+});
+
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 function fakeTrack(kind) {
   return { kind, stopped: 0, listeners: {}, stop() { this.stopped++; }, addEventListener(name, callback) { this.listeners[name] = callback; } };
@@ -36,7 +99,10 @@ function environment(mediaDevices, { resume } = {}) {
   const contexts = [];
   class Context {
     constructor() { this.state = 'running'; this.sampleRate = 48000; this.destination = {}; this.closed = 0; this.connections = []; contexts.push(this); }
-    createAnalyser() { return { fftSize: 1024, frequencyBinCount: 512, connect: target => this.connections.push(target), disconnect() {}, getByteFrequencyData: data => data.fill(0), getByteTimeDomainData: data => data.fill(128) }; }
+    createAnalyser() { return { fftSize: 1024, disconnect() {}, getFloatTimeDomainData: data => data.fill(0) }; }
+    createGain() { return { connect: target => this.connections.push(target), disconnect() {} }; }
+    createChannelSplitter() { return { connect: target => this.connections.push(target), disconnect() {} }; }
+    get currentTime() { return performance.now() / 1000; }
     createMediaStreamSource() { return { connect: target => this.connections.push(target), disconnect() {} }; }
     createMediaElementSource() { return { connect: target => this.connections.push(target), disconnect() {} }; }
     resume() {
@@ -55,6 +121,40 @@ test('constructing optional audio input never starts capture or an audio context
   let requested = 0; const env = environment({ getUserMedia: () => { requested++; } });
   try { const input = new AudioInput(); assert.equal(env.contexts.length, 0); assert.equal(requested, 0); input.dispose(); }
   finally { env.restore(); }
+});
+
+test('mic trim lifts only microphone analysis, keeps silence at zero and does not create an onset', t => {
+  let tick;
+  t.mock.method(globalThis, 'setInterval', callback => { tick = callback; return null; });
+  const env = environment({});
+  let features;
+  const input = new AudioInput({ onFeatures: value => { features = value; } });
+  try {
+    for (const source of ['microphone', 'file', 'system']) {
+      let frame = 0, amplitude = Math.SQRT2 * 10 ** (-42/20);
+      input.setMicGainDb(0);
+      input.begin(source, source);
+      const context = input.createContext();
+      Object.defineProperty(context, 'currentTime', { get: () => frame / 30 });
+      for (const { analyser } of input.channels) analyser.getFloatTimeDomainData = data => {
+        for (let i = 0; i < data.length; i++) data[i] = amplitude * Math.sin(2 * Math.PI * 80 * (frame * 1600 + i - data.length) / 48000);
+      };
+      input.emitState('playing'); input.startSampling();
+      const sample = () => { frame++; input.lastSample = performance.now() - 1000/30; tick(); };
+      const settle = () => { for (let i = 0; i < 70; i++) sample(); };
+      settle();
+      const initial = features.level;
+      for (const db of [6, 12, 0]) {
+        input.setMicGainDb(db); sample();
+        assert.equal(features.beat, 0, 'changing trim does not introduce a beat');
+        settle();
+        const delta = source === 'microphone' ? db/54 : 0;
+        assert.ok(Math.abs(features.level - initial - delta) < .009, `${source} ${db} dB`);
+      }
+      input.setMicGainDb(12); amplitude = 0; settle();
+      assert.deepEqual(features, { bass: 0, mid: 0, high: 0, level: 0, beat: 0 });
+    }
+  } finally { input.dispose(); env.restore(); }
 });
 
 test('cancelled pending capture stops every track when permission eventually resolves', async () => {

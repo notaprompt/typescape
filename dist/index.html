@@ -41,7 +41,15 @@
             <div class="audio-sources"><button id="systemAudio" type="button">Share tab audio</button><button id="microphoneAudio" type="button">Microphone</button><button id="openAudio" type="button">Open audio</button></div>
             <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" hidden>
             <div id="audioStatus" class="audio-status" role="status" hidden><span id="audioName"></span><button id="audioPlay" type="button" hidden>Pause</button><button id="audioStop" type="button">Stop</button></div>
-            <meter id="audioLevel" min="0" max="1" value="0" aria-label="Audio level" hidden></meter>
+            <label class="mic-sensitivity" id="micSensitivityControl" hidden>Mic sensitivity
+              <select id="micSensitivity"><option value="0">Normal</option><option value="6">+6 dB</option><option value="12">+12 dB</option></select>
+            </label>
+            <div id="audioMeters" class="audio-meters" role="group" aria-label="Audio response" hidden>
+              <label>Level<meter id="audioLevel" min="0" max="1" value="0"></meter></label>
+              <label>Bass<meter id="audioBass" min="0" max="1" value="0"></meter></label>
+              <label>Mids<meter id="audioMid" min="0" max="1" value="0"></meter></label>
+              <label>Highs<meter id="audioHigh" min="0" max="1" value="0"></meter></label>
+            </div>
             <p id="systemAudioDisclosure" class="audio-disclosure" hidden>macOS 14.2 and later request System Audio Recording. Earlier versions may ask for Screen &amp; System Audio Recording. Typescape receives only audio, and it stays on your Mac.</p>
           </div></div>
 <div class="variation-panel">

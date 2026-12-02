@@ -10,7 +10,7 @@ struct FieldUniforms {
     float4 ink;
     float4 accent;
     float4 shading; // glow, grid height, original water palette
-    float2 musicInk; // Ripple bass and treble envelopes
+    float4 musicInk; // Copper, violet and cyan weights
 };
 
 struct FieldVertex {
@@ -31,7 +31,7 @@ float2 field_rotate(float2 point, float angle) {
 float field_gaussian(float x) { return exp(-x * x); }
 
 // Luminance, palette blend, and contour direction.
-float3 field_ribbon(float2 p, float time) {
+float3 field_ribbon(float2 p, float time, float treble) {
     p = field_rotate(p, -0.13);
     float3 surface = 0.0;
     for (int index = 0; index < 3; ++index) {
@@ -44,7 +44,7 @@ float3 field_ribbon(float2 p, float time) {
         float envelope = 1.0 - smoothstep(1.02, 1.68, abs(x));
         float edge = 1.0 - smoothstep(0.92, 1.025, abs(y));
         float normal = sqrt(max(0.0, 1.0 - y * y));
-        float rib = 0.5 + 0.5 * sin(y * 22.0 + x * 8.0 - time * 0.65 + layer);
+        float rib = 0.5 + 0.5 * sin(y * (22.0 + treble * 11.0) + x * 8.0 - time * 0.65 + layer);
         float facing = 0.16 + 0.72 * pow(max(0.0, normal * 0.76 + y * 0.48), 1.4);
         float glint = pow(max(0.0, normal * 0.47 - y * 0.88), 12.0) * 0.48;
         float ripple = sin(x * 1.3 + time + layer);
@@ -57,13 +57,13 @@ float3 field_ribbon(float2 p, float time) {
     return surface;
 }
 
-float3 field_vortex(float2 p, float time) {
+float3 field_vortex(float2 p, float time, float treble) {
     p = field_rotate(p, -0.28);
     float2 q = float2(p.x, p.y * 1.62);
     float radius = length(q), angle = atan2(q.y, q.x);
     float warped = radius + 0.045 * sin(angle * 3.0 + time * 0.67) + 0.021 * sin(angle * 7.0 - time * 0.41);
     float body = smoothstep(0.31, 0.43, warped) * (1.0 - smoothstep(0.91, 1.13, warped));
-    float threads = 0.5 + 0.5 * sin(warped * 43.0 + angle * 2.0 - time * 1.35 + sin(angle * 3.0 + time) * 1.6);
+    float threads = 0.5 + 0.5 * sin(warped * (43.0 + treble * 13.0) + angle * 2.0 - time * 1.35 + sin(angle * 3.0 + time) * 1.6);
     float inner = field_gaussian((warped - 0.405) * 17.0);
     float face = 0.5 + 0.5 * sin(angle - 0.4);
     float light = body * (0.09 + threads * threads * 0.65 + inner * 0.29) * (0.48 + 0.52 * face * face);
@@ -75,13 +75,13 @@ float3 field_vortex(float2 p, float time) {
     return float3(light, smoothstep(-0.3, 0.9, q.x) * 0.78, cos(angle));
 }
 
-float3 field_contour(float2 p, float time) {
+float3 field_contour(float2 p, float time, float treble) {
     p = field_rotate(p, 0.12);
     float x = p.x, y = p.y;
     float drift = sin(x * 1.8 + time * 0.43) * 0.24 + cos(y * 2.1 - time * 0.31) * 0.13;
     float phase = sin(x * 2.2 + drift + time * 0.32) + cos(y * 2.75 + drift * 2.0 - time * 0.24);
     phase += 0.38 * sin(x * 4.3 - y * 2.6 + time * 0.17) + 0.17 * cos(y * 6.1 + x * 2.3 - time * 0.21);
-    float lines = pow(0.5 + 0.5 * cos(phase * 13.0), 5.0);
+    float lines = pow(0.5 + 0.5 * cos(phase * (13.0 + treble * 6.0)), 5.0);
     float broad = 0.5 + 0.5 * sin(phase * 2.2 - 0.6);
     float shape = 1.0 - smoothstep(0.58, 1.15, length(float2(x * 0.65, y * 1.01)));
     float cut = smoothstep(-1.15, -0.62, x - y * 0.36);
@@ -118,13 +118,13 @@ fragment float4 field_cells(FieldVertex in [[stage_in]], constant FieldUniforms 
         default:
             p -= delta * pressure * (0.86 + 0.22 * cos(radius2 * 12.0));
     }
-    p.y += sin(p.x * 2.0 + time * 0.3) * u.audio.y * 0.065;
-    p *= 1.0 - u.audio.x * 0.025;
+    p.y += sin(p.x * 2.0 + time * 0.3) * u.audio.y * 0.19;
+    p *= 1.0 - u.audio.x * 0.105;
     float3 sample;
     switch (int(u.geometry.w)) {
-        case 0: sample = field_ribbon(p, time); break;
-        case 1: sample = field_vortex(p, time); break;
-        default: sample = field_contour(p, time); break;
+        case 0: sample = field_ribbon(p, time, u.audio.z); break;
+        case 1: sample = field_vortex(p, time, u.audio.z); break;
+        default: sample = field_contour(p, time, u.audio.z); break;
     }
     return field_cell_output(sample, in.position.xy, u);
 }
@@ -169,11 +169,12 @@ fragment float4 field_ink(FieldVertex in [[stage_in]], texture2d<float, access::
         tone = mix(float3(0.32, 0.54, 0.79), float3(0.93, 0.95, 0.88), smoothstep(0.07, 0.6, lum));
         tone = mix(tone, float3(1.0, 0.4, 0.28), saturate(sample.y * 0.86 + u.audio.z * 0.16));
     }
-    if (u.musicInk.x + u.musicInk.y > 0.0) {
+    if (any(u.musicInk.xyz > 0.0)) {
         float ridge = smoothstep(0.035, 0.33, lum), front = saturate(0.5 + 0.5 * sample.z);
         float copper = ridge * u.musicInk.x * (0.78 + 0.2 * front);
-        float cyan = ridge * u.musicInk.y * (0.94 - 0.63 * u.musicInk.x * front);
-        tone = mix(mix(tone, float3(1.0, 0.29, 0.085), copper), float3(0.055, 0.78, 1.0), cyan);
+        float violet = ridge * u.musicInk.y * 0.9;
+        float cyan = ridge * u.musicInk.z * (0.94 - 0.63 * u.musicInk.x * front);
+        tone = mix(mix(mix(tone, float3(1.0, 0.29, 0.085), copper), float3(0.65, 0.22, 1.0), violet), float3(0.055, 0.78, 1.0), cyan);
     }
     float2 centered = (local - 0.5) * float2(1.0, 0.74);
     float halo = exp(-dot(centered, centered) * 12.0);

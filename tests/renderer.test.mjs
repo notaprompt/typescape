@@ -422,6 +422,12 @@ test('Ripple puts bass and treble on the lit glyphs and leaves the dark water an
     assert.deepEqual(high.slice(4), low.slice(4));
     assert.deepEqual(draw(quiet, palette), draw(quiet, palette, 'pointer'));
   }
+  // Measured medians of same-loudness keyboard and percussion passages.
+  const keys = draw({bass:.775, mid:.623, high:.278, level:.789}, 'ice');
+  const drums = draw({bass:.573, mid:.754, high:.651, level:.800}, 'ice');
+  assert.ok(keys[0] > keys[2] + 50 && drums[2] > drums[0] + 50);
+  const mids = draw({bass:.25, mid:.68, high:.25, level:.7}, 'ice');
+  assert.ok(mids[0] > mids[1] + 40 && mids[2] > mids[1] + 70);
   const monochrome = draw(bass, 'mono');
   assert.ok(Math.abs(monochrome[0] - monochrome[2]) < 12);
 });
@@ -566,6 +572,54 @@ test('distinct strong beats build one wider wave while sustained and separated h
   assert.deepEqual(run(frame => frame % 11 === 0 ? .19 : 0), []);
   assert.deepEqual(run(() => .98), []);
   assert.deepEqual(run(frame => frame % 40 === 0 ? .98 : 0, { frames: 320 }), []);
+});
+
+test('a high-frequency attack makes paired wavelets, a held note settles and the next attack changes sides', () => {
+  const { renderer, next } = reactiveHarness('music');
+  const sample = high => {
+    next(33);
+    renderer.setAudio({ high, level: .38 });
+    return Array.from(renderer.wave?.queue.splice(0) || []);
+  };
+  const first = sample(.65);
+  assert.equal(first.length, 2);
+  assert.ok(first[0].strength > 0 && first[1].strength < 0);
+  for (let i = 0; i < 45; i++) assert.equal(sample(.65).length, 0);
+  for (let i = 0; i < 18; i++) sample(.03);
+  const second = sample(.65);
+  assert.equal(second.length, 2);
+  assert.ok((first[0].x - .5) * (second[0].x - .5) < 0);
+});
+
+test('one decaying kick envelope deposits only one bass ring', () => {
+  const { renderer, next } = reactiveHarness('music');
+  let count = 0;
+  for (let n = 0; n < 18; n++) {
+    next(33);
+    renderer.setAudio({ beat: Math.exp(-n * .033 / .14), level: .4 });
+    count += renderer.wave?.queue.splice(0).length || 0;
+  }
+  assert.equal(count, 1);
+});
+
+test('the same drum lands differently after bright and bass-heavy passages at equal level', () => {
+  function nextKick(bands) {
+    const { renderer, next } = reactiveHarness('music');
+    for (let n = 0; n < 150; n++) {
+      next(33);
+      renderer.setAudio({ ...bands, beat: n === 0 ? .9 : 0, level: .5 });
+      renderer.wave.queue.length = 0;
+    }
+    next(33);
+    renderer.setAudio({ bass: .4, beat: .9, level: .5 });
+    return renderer.wave.queue.find(drop => drop.radius > .03);
+  }
+  // Start the two histories with the same bass attack so both have the same drum sequence.
+  const bright = nextKick({ bass: .22, high: .9 });
+  const dark = nextKick({ bass: .9, high: .02 });
+  assert.equal(bright.strength, dark.strength);
+  assert.equal(bright.y, dark.y);
+  assert.ok(Math.abs(bright.x - .5) > Math.abs(dark.x - .5) * 1.4);
 });
 
 test('clearing music discards an incomplete buildup', () => {

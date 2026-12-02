@@ -28,7 +28,8 @@ typedef NS_ENUM(int, TSAudioState) {
     TSFilter _filter;
     double _filterRate;
     TSAudioEnergy _energy;
-    double _bass, _mid, _high, _level, _beat, _previousBass, _lastEmission, _lastSample;
+    TSAudioEnvelope _envelope;
+    double _lastEmission, _lastSample;
 }
 - (void)startWithFeatures:(TSFeaturesCallback)features state:(TSStateCallback)state needsAnalysis:(TSAnalysisNeeded)needsAnalysis;
 - (void)refreshAnalysis;
@@ -36,12 +37,6 @@ typedef NS_ENUM(int, TSAudioState) {
 - (void)stopTap;
 - (void)stop;
 @end
-
-static double TSBound(double n) { return isfinite(n) ? fmax(0.0, fmin(1.0, n)) : 0.0; }
-static double TSFollow(double old, double target, double dt) {
-    double seconds = target > old ? 0.045 : 0.22;
-    return old + (target - old) * (1.0 - exp(-dt / seconds));
-}
 
 @implementation TSAudioCapture
 - (instancetype)init {
@@ -55,7 +50,7 @@ static double TSFollow(double old, double target, double dt) {
     _filter = (TSFilter){0};
     _filterRate = 0;
     _energy = (TSAudioEnergy){0};
-    _bass = _mid = _high = _level = _beat = _previousBass = 0;
+    _envelope = (TSAudioEnvelope){0};
     _lastEmission = NSProcessInfo.processInfo.systemUptime;
     _lastSample = _lastEmission;
 }
@@ -76,15 +71,7 @@ static double TSFollow(double old, double target, double dt) {
         double dt = now - self->_lastEmission;
         // Output can suspend while silent. Keep the envelope decaying.
         if (now - self->_lastSample < 0.15 || dt < 1.0 / 30.0) return;
-        self->_bass = TSFollow(self->_bass, 0, dt);
-        self->_mid = TSFollow(self->_mid, 0, dt);
-        self->_high = TSFollow(self->_high, 0, dt);
-        self->_level = TSFollow(self->_level, 0, dt);
-        self->_beat *= exp(-dt / 0.14);
-        self->_previousBass = 0;
-        self->_lastEmission = now;
-        if (self->_features) self->_features(TSBound(self->_bass), TSBound(self->_mid),
-            TSBound(self->_high), TSBound(self->_level), TSBound(self->_beat));
+        [self emitEnergy:(TSAudioEnergy){0} now:now];
     });
     dispatch_resume(_silenceTimer);
 }
@@ -342,20 +329,14 @@ static double TSFollow(double old, double target, double dt) {
     TSAddEnergy(&_energy, energy);
     double dt = now - _lastEmission;
     if (!_energy.samples || dt < 1.0 / 30.0) return;
-    double bass = TSBound(sqrt(_energy.low / _energy.samples) * 5.0);
-    double mid = TSBound(sqrt(_energy.mid / _energy.samples) * 6.0);
-    double high = TSBound(sqrt(_energy.high / _energy.samples) * 8.0);
-    double level = TSBound(sqrt(_energy.total / _energy.samples) * 4.5);
-    double onset = fmax(0, bass - _previousBass - 0.025) * 5.0;
-    _bass = TSFollow(_bass, bass, dt);
-    _mid = TSFollow(_mid, mid, dt);
-    _high = TSFollow(_high, high, dt);
-    _level = TSFollow(_level, level, dt);
-    _beat = TSBound(fmax(_beat * exp(-dt / 0.14), onset));
-    _previousBass = bass;
-    _lastEmission = now;
+    [self emitEnergy:_energy now:now];
     _energy = (TSAudioEnergy){0};
-    if (_features) _features(TSBound(_bass), TSBound(_mid), TSBound(_high), TSBound(_level), TSBound(_beat));
+}
+
+- (void)emitEnergy:(TSAudioEnergy)energy now:(double)now {
+    TSUpdateAudioEnvelope(&_envelope, energy, now - _lastEmission);
+    _lastEmission = now;
+    if (_features) _features(_envelope.bass, _envelope.mid, _envelope.high, _envelope.level, _envelope.beat);
 }
 @end
 

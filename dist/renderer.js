@@ -177,7 +177,7 @@ class RippleField {
   }
   reset(){
     this.heights.fill(0);this.velocities.fill(0);this.nextVelocity.fill(0);this.queue.length=0;
-    this.musicPhrase.reset();
+    this.resetMusic();
     this.random=random(this.seed);this.lastTime=null;this.accumulator=0;this.steps=0;this.activity=0;this.lastStepCount=0;
     this.nextDrop=65+Math.floor(this.random()*90);
     this.traveler={x:.25+this.random()*.5,y:.25+this.random()*.5,tx:.2+this.random()*.6,ty:.2+this.random()*.6};
@@ -200,7 +200,45 @@ class RippleField {
     this.queue.push({x:clamp(x,0,1),y:clamp(y,0,1),strength:clamp(strength,-1.6,1.6),radius:clamp(radius,.012,.085)});
     this.activity=Math.min(1,this.activity+Math.abs(strength)*.3);return true;
   }
-  accentMusic(bass,mid,beat,now){
+  resetMusic(){
+    this.musicPhrase.reset();
+    this.lastMusicTime=null;this.timbre=.5;
+    this.previousBass=0;this.previousBeat=0;this.lastKick=-Infinity;this.kicks=0;
+    this.lastFlow=-Infinity;this.highBaseline=0;this.trebleArmed=true;this.lastTreble=-Infinity;this.ticks=0;
+  }
+  music(bass,mid,high,beat,now){
+    if(this.lastMusicTime!==null&&(now<this.lastMusicTime||now-this.lastMusicTime>.5))this.resetMusic();
+    const dt=this.lastMusicTime===null?1/30:now-this.lastMusicTime;
+    this.lastMusicTime=now;
+    // Recent spectral balance spreads a bright passage across the water and
+    // draws a bass-heavy passage inward, even at the same listening volume.
+    const total=bass+mid+high, balance=total>.1?(high+.5*mid)/total:.5;
+    this.timbre+=(balance-this.timbre)*(1-Math.exp(-dt/2.4));
+    const risingBeat=beat>.08&&(this.previousBeat<=.08||beat>this.previousBeat+.06);
+    const bassRise=bass>=Math.max(mid,high)-.12?Math.max(0,bass-this.previousBass-.08)*2:0;
+    const onset=Math.max(risingBeat?beat:0,bassRise);
+    this.previousBass=bass;this.previousBeat=beat;
+    if(onset>.08&&now-this.lastKick>.14){
+      this.lastKick=now;this.kicks++;
+      const x=.5+(cellHash(this.kicks,3,this.seed)-.5)*(.30+.52*this.timbre);
+      this.enqueue(x,.25+cellHash(this.kicks,9,this.seed)*.5,.4+onset*1.15,.03+bass*.018);
+    }
+    if(mid>.15&&now-this.lastFlow>.12){
+      this.lastFlow=now;
+      this.enqueue(.5+Math.sin(now*.27)*(.09+.25*this.timbre),
+        .5+Math.cos(now*.19)*(.19-.09*this.timbre),mid*.28,.027+mid*.012);
+    }
+    const flux=high-this.highBaseline;
+    this.highBaseline+=flux*(1-Math.exp(-dt/.32));
+    if(total===0&&beat===0){this.highBaseline=0;this.trebleArmed=true;}
+    if(flux<.035)this.trebleArmed=true;
+    if(this.trebleArmed&&flux>.095&&high>.12&&now-this.lastTreble>.105){
+      this.trebleArmed=false;this.lastTreble=now;this.ticks++;
+      const side=this.ticks%2?1:-1;
+      const x=.5+side*(.24+.07*Math.sin(this.ticks*1.7)), y=.43+.16*Math.sin(this.ticks*2.1);
+      this.enqueue(x,y,.24+.55*high,.019);
+      this.enqueue(x+side*.036,y+.022,-.14-.26*high,.015);
+    }
     if(!this.musicPhrase.accent(bass,mid,beat,now))return;
     this.enqueue(.42,.55,1.32,.081);
     this.enqueue(.59,.43,-1.03,.074);
@@ -612,9 +650,9 @@ function sculpturePose(time,seed=17,pointer=null,audio=null) {
   const phase=positiveMod(Number(time)||0,SCULPTURE_PERIOD)/SCULPTURE_PERIOD*Math.PI*2;
   const variation=((Math.imul(seed|0,2654435761)>>>0)/4294967296-.5)*.8;
   const energy=clamp(pointer?.energy||0,0,1),bass=clamp(audio?.bass||0,0,1),mid=clamp(audio?.mid||0,0,1);
-  return {x:.48+.22*Math.sin(phase)+((pointer?.y??.5)-.5)*energy*2.85,
-    y:phase-.22+variation+((pointer?.x??.5)-.5)*energy*4.20,
-    z:-.22+.21*Math.sin(phase)+mid*.1,scale:1+bass*.045};
+  return {x:.48+.22*Math.sin(phase)+((pointer?.y??.5)-.5)*energy*2.85+bass*.28,
+    y:phase-.22+variation+((pointer?.x??.5)-.5)*energy*4.20+mid*.34,
+    z:-.22+.21*Math.sin(phase)+mid*.32,scale:1+bass*.12};
 }
 class SculptureField {
   resize(cols,rows){
@@ -704,7 +742,7 @@ uniform vec3 uInk;
 uniform vec3 uAccent;
 uniform vec3 uPointer;
 uniform vec4 uAudio;
-uniform vec2 uRippleMusic;
+uniform vec3 uRippleMusic;
 uniform int uOriginal;
 const float PI=3.14159265359;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+uSeed*.371)*43758.5453123);}
@@ -737,7 +775,7 @@ vec3 surface(vec2 p){
   }else{
     p-=delta*influence*(.86+.22*cos(radius2*12.));
   }
-  p.y+=sin(p.x*2.+t*.3)*uAudio.y*.065;p*=1.-uAudio.x*.025;
+  p.y+=sin(p.x*2.+t*.3)*uAudio.y*.19;p*=1.-uAudio.x*.105;
   if(uStyle==0){
     p=rot(-.13)*p;
     float light=0.,accent=0.,tangent=0.;
@@ -751,7 +789,7 @@ vec3 surface(vec2 p){
       float envelope=1.-smoothstep(1.02,1.68,abs(x));
       float edge=1.-smoothstep(.92,1.025,abs(y));
       float normal=sqrt(max(0.,1.-y*y));
-      float rib=.5+.5*sin(y*22.+x*8.-t*.65+k);
+      float rib=.5+.5*sin(y*(22.+uAudio.z*11.)+x*8.-t*.65+k);
       float facing=.16+.72*pow(max(0.,normal*.76+y*.48),1.4);
       float glint=pow(max(0.,normal*.47-y*.88),12.)*.48;
       float shade=(facing+glint)*(.74+.26*rib)*edge*envelope;
@@ -767,7 +805,7 @@ vec3 surface(vec2 p){
     float warp=.045*sin(a*3.+t*.67)+.021*sin(a*7.-t*.41);
     float rr=r+warp;
     float body=smoothstep(.31,.43,rr)*(1.-smoothstep(.91,1.13,rr));
-    float threads=.5+.5*sin(rr*43.+a*2.-t*1.35+sin(a*3.+t)*1.6);
+    float threads=.5+.5*sin(rr*(43.+uAudio.z*13.)+a*2.-t*1.35+sin(a*3.+t)*1.6);
     threads=threads*threads;
     float inner=exp(-pow((rr-.405)*17.,2.));
     float light=body*(.09+threads*.65+inner*.29);
@@ -783,7 +821,7 @@ vec3 surface(vec2 p){
   float drift=sin(x*1.8+t*.43)*.24+cos(y*2.1-t*.31)*.13;
   float z=sin(x*2.2+drift+t*.32)+cos(y*2.75+drift*2.-t*.24);
   z+=.38*sin(x*4.3-y*2.6+t*.17)+.17*cos(y*6.1+x*2.3-t*.21);
-  float lines=pow(.5+.5*cos(z*13.),5.);
+  float lines=pow(.5+.5*cos(z*(13.+uAudio.z*6.)),5.);
   float broad=.5+.5*sin(z*2.2-.6);
   float shape=1.-smoothstep(.58,1.15,length(vec2(x*.65,y*1.01)));
   float cut=smoothstep(-1.15,-.62,x-y*.36);
@@ -813,11 +851,12 @@ void main(){
     tone=mix(vec3(.32,.54,.79),vec3(.93,.95,.88),smoothstep(.07,.6,lum));
     tone=mix(tone,vec3(1.,.4,.28),clamp(field.y*.86+uAudio.z*.16,0.,1.));
   }
-  if(uRippleMusic.x+uRippleMusic.y>0.){
+  if(any(greaterThan(uRippleMusic,vec3(0.)))){
     float ridge=smoothstep(.035,.33,lum),front=clamp(.5+.5*field.z,0.,1.);
     float copper=ridge*uRippleMusic.x*(.78+.2*front);
-    float cyan=ridge*uRippleMusic.y*(.94-.63*uRippleMusic.x*front);
-    tone=mix(mix(tone,vec3(1.,.29,.085),copper),vec3(.055,.78,1.),cyan);
+    float violet=ridge*uRippleMusic.y*.9;
+    float cyan=ridge*uRippleMusic.z*(.94-.63*uRippleMusic.x*front);
+    tone=mix(mix(mix(tone,vec3(1.,.29,.085),copper),vec3(.65,.22,1.),violet),vec3(.055,.78,1.),cyan);
   }
   float strength=pow(lum,.45)*1.55;
   vec3 color=paper+tone*ink*strength;
@@ -828,13 +867,16 @@ void main(){
   fragColor=vec4(color*vignette,1.);
 }`;
 
-// The smoothed low end warms the crest and treble catches the opposite face.
-// Weights depend on sound energy; a quiet track returns to the selected ink.
+// Compare each band with its neighbors on the same dB scale. Low harmonics
+// leaking into the high band should not turn the whole surface cyan.
 function rippleMusicInk(scene,audio){
-  if(scene.fieldStyle!=='ripple'||scene.interaction!=='music'||scene.palette==='mono'||!audio)return [0,0];
-  const bass=smoothstep((audio.bass-.3*audio.mid-.25)/.57)*smoothstep((audio.level-.17)/.57);
-  const treble=smoothstep((audio.high-.035)/.305);
-  return [bass,treble];
+  if(scene.fieldStyle!=='ripple'||scene.interaction!=='music'||scene.palette==='mono'||!audio)return [0,0,0];
+  const {bass,mid,high,level}=audio;
+  const gain=smoothstep((level-.055)/.39);
+  const warm=smoothstep((bass-.58*mid-.42*high+.025)/.27);
+  const violet=smoothstep((mid-Math.max(bass,high)-.015)/.20);
+  const cyan=smoothstep((high-.65*bass-.35*mid+.12)/.23)*smoothstep((high-.08)/.30);
+  return [warm*gain,violet*gain,cyan*gain];
 }
 
 class FieldEngine {
@@ -907,7 +949,7 @@ class FieldEngine {
       }
       const u=this.uniforms;gl.uniform1i(u.uAtlas,0);gl.uniform1i(u.uWave,1);gl.uniform2f(u.uGrid,cols,rows);gl.uniform1f(u.uAspect,width/height);
       gl.uniform1f(u.uTime,Number(t)||0);gl.uniform1f(u.uSeed,scene.seed||17);gl.uniform1f(u.uGlow,Math.max(0,Math.min(1,scene.glow||0)));
-      gl.uniform2f(u.uRippleMusic,...rippleMusicInk(scene,audio));
+      gl.uniform3f(u.uRippleMusic,...rippleMusicInk(scene,audio));
       gl.uniform1i(u.uStyle,style);gl.uniform3fv(u.uInk,ink);gl.uniform3fv(u.uAccent,accent);gl.uniform3f(u.uPointer,pointer?.x??.5,pointer?.y??.5,pointer?.energy||0);gl.uniform4f(u.uAudio,audio?.bass||0,audio?.mid||0,audio?.high||0,audio?.level||0);gl.uniform1i(u.uOriginal,scene.palette==='original'?1:0);gl.drawArrays(gl.TRIANGLES,0,3);
       return this.canvas;
     }
@@ -947,7 +989,7 @@ class FieldEngine {
     const {cols,rows,cw,ch,masks,image,pixels,background,coords,column}=grid;
     pixels.fill(background);
     const data=image.data,phase=t*.19+(scene.seed||17)*.013,glow=Math.max(0,Math.min(1,scene.glow||0));
-    const seed=scene.seed||17,cp=phase*.43,sp=phase*.67;
+    const cp=phase*.43,sp=phase*.67,high=audio?.high||0;
     // The ribbon's expensive trigonometry depends mainly on x. A small y shear
     // preserves the twist while letting every row reuse these column profiles.
     if(style===0)for(let x=0;x<cols;x++)for(let k=0;k<3;k++){
@@ -960,7 +1002,7 @@ class FieldEngine {
       const facing=Math.sin(xx*1.3+phase+k);column[i+5]=.7+.3*facing*facing;
     }
     const blendInk=[(accent[0]-ink[0])*255,(accent[1]-ink[1])*255,(accent[2]-ink[2])*255],baseInk=[ink[0]*255,ink[1]*255,ink[2]*255];
-    const [bassInk,trebleInk]=rippleMusicInk(scene,audio);
+    const [bassInk,midInk,trebleInk]=rippleMusicInk(scene,audio);
     const glyphPixels=cw*ch,sample=new Float32Array(4),pointerEnergy=pointer?.energy||0;
     const angle=style===0?-.13:style===1?-.28:.12,pc=Math.cos(angle),ps=Math.sin(angle);
     const pointX=((pointer?.x??.5)*2-1)*width/height,pointY=1-(pointer?.y??.5)*2,centerX=pc*pointX+ps*pointY,centerY=-ps*pointX+pc*pointY;
@@ -978,7 +1020,7 @@ class FieldEngine {
           px-=dx*lens;py-=dy*lens;
         }
       }
-      if(style<3&&audio){py+=Math.sin(px*2+phase*.3)*audio.mid*.065;px*=1-audio.bass*.025;py*=1-audio.bass*.025;}
+      if(style<3&&audio){py+=Math.sin(px*2+phase*.3)*audio.mid*.19;px*=1-audio.bass*.105;py*=1-audio.bass*.105;}
       if(style>=3&&wave){
         wave.sample((x+.5)/cols,(y+.5)/rows,sample);
         const slope=Math.hypot(sample[2],sample[3]),facing=sample[2]*.78-sample[3]*.62;
@@ -992,14 +1034,14 @@ class FieldEngine {
           if(Math.abs(v)>=1||column[i+2]<=0)continue;
           const normal=Math.sqrt(1-v*v),edge=Math.min(1,(1-Math.abs(v))*12),spec=Math.max(0,normal*.47-v*.88),sq=spec*spec,six=sq*sq*sq;
           const facing=Math.max(0,normal*.76+v*.48);
-          const shade=(.16+.72*facing*Math.sqrt(facing)+six*six*.48)*(.74+.26*(.5+.5*Math.sin(v*22+column[i+3])))*edge*column[i+2]*column[i+5];
+          const shade=(.16+.72*facing*Math.sqrt(facing)+six*six*.48)*(.74+.26*(.5+.5*Math.sin(v*(22+high*11)+column[i+3])))*edge*column[i+2]*column[i+5];
           if(shade>lum){lum=shade;a=column[i+4]*(.25+.6*(1-normal));}
         }
       }else if(style===1){
         const displaced=pointerEnergy>.001||(audio?.level||0)>.001,r=displaced?Math.hypot(px,py*1.62):coords[ci+2],ang=displaced?Math.atan2(py*1.62,px):coords[ci+3],rr=r+.045*Math.sin(ang*3+sp)+.021*Math.sin(ang*7-phase*.41);
         if(rr>.31&&rr<1.13){
           const inEdge=Math.max(0,Math.min(1,(rr-.31)/.12)),outEdge=Math.max(0,Math.min(1,(1.13-rr)/.22)),body=inEdge*inEdge*(3-2*inEdge)*outEdge*outEdge*(3-2*outEdge);
-          const thread=.5+.5*Math.sin(rr*43+ang*2-phase*1.35+Math.sin(ang*3+phase)*1.6),facing=.5+.5*Math.sin(ang-.4),ring=(rr-.405)*17;
+          const thread=.5+.5*Math.sin(rr*(43+high*13)+ang*2-phase*1.35+Math.sin(ang*3+phase)*1.6),facing=.5+.5*Math.sin(ang-.4),ring=(rr-.405)*17;
           lum=body*(.09+thread*thread*.65+Math.exp(-ring*ring)*.29)*(.48+.52*facing*facing);
           const ac=Math.max(0,Math.min(1,(px+.3)/1.2));a=ac*ac*(3-2*ac)*.78;
         }
@@ -1008,7 +1050,7 @@ class FieldEngine {
         const shape=coords[ci+2];if(shape<.025)continue;
         const drift=Math.sin(px*1.8+cp)*.24+Math.cos(py*2.1-phase*.31)*.13;
         const z=Math.sin(px*2.2+drift+phase*.32)+Math.cos(py*2.75+drift*2-phase*.24)+.38*Math.sin(px*4.3-py*2.6+phase*.17)+.17*Math.cos(py*6.1+px*2.3-phase*.21);
-        const band=.5+.5*Math.cos(z*13),band2=band*band;
+        const band=.5+.5*Math.cos(z*(13+high*6)),band2=band*band;
         lum=(band2*band2*band*.64+(.5+.5*Math.sin(z*2.2-.6))*.12)*shape;
         const ac=Math.max(0,Math.min(1,(z+.4)/1.3));a=ac*ac*(3-2*ac)*.55;
       }
@@ -1024,13 +1066,14 @@ class FieldEngine {
         green=((.54+(.95-.54)*light)*(1-warm)+.4*warm)*255*strength;
         blue=((.79+(.88-.79)*light)*(1-warm)+.28*warm)*255*strength;
       }
-      if(bassInk+trebleInk>0){
+      if(bassInk+midInk+trebleInk>0){
         const ridge=smoothstep((lum-.035)/.295),front=clamp(.5+.5*tangent,0,1);
         const copper=ridge*bassInk*(.78+.2*front),cyan=ridge*trebleInk*(.94-.63*bassInk*front);
-        const base=(1-copper)*(1-cyan),warm=copper*(1-cyan),gain=255*strength;
-        red=red*base+gain*(warm+.055*cyan);
-        green=green*base+gain*(.29*warm+.78*cyan);
-        blue=blue*base+gain*(.085*warm+cyan);
+        const violet=ridge*midInk*.9,under=(1-violet)*(1-cyan);
+        const base=(1-copper)*under,warm=copper*under,purple=violet*(1-cyan),gain=255*strength;
+        red=red*base+gain*(warm+.65*purple+.055*cyan);
+        green=green*base+gain*(.29*warm+.22*purple+.78*cyan);
+        blue=blue*base+gain*(.085*warm+purple+cyan);
       }
       const contour=style>=3?(1-smoothstep((lum-.12)/.43))*.38:0,edge=(tangent>.35?14:tangent<-.35?15:17)*glyphPixels;
       const m1=low*glyphPixels,m2=next*glyphPixels,start=(y*ch*grid.width+x*cw)*4;
@@ -1394,7 +1437,7 @@ export class AsciiRenderer {
     this.desktopFilm=options.desktopFilm===true;
     this.previewFilm=options.previewFilm===true;
     this.pointer={x:.5,y:.5,tx:.5,ty:.5,energy:0,target:0,active:false,down:false,lastEvent:0,lastPhase:null};
-    this.audio={bass:0,mid:0,high:0,level:0,target:{bass:0,mid:0,high:0,level:0},lastPhase:null,lastBeat:0,beats:0,lastUpdate:null};
+    this.audio={bass:0,mid:0,high:0,level:0,target:{bass:0,mid:0,high:0,level:0},lastUpdate:null};
     this.interactive=options.interactive===true;this.inputListeners=[];
     this.managedPhotoBitmaps=options.managedPhotoBitmaps===true;
     this.photoPlatesOnly=this.managedPhotoBitmaps&&options.photoPlatesOnly===true;
@@ -1583,23 +1626,18 @@ export class AsciiRenderer {
   clearPointer(){if(this.pointer){this.pointer.active=false;this.pointer.down=false;this.pointer.target=0;}}
   setAudio(features={}){
     if(!this.canReact('music')||this.suspended||globalThis.document?.hidden)return false;
-    const a=this.audio,previousBass=a.target.bass,value=key=>clamp(Number(features[key])||0,0,1);
+    const a=this.audio,value=key=>clamp(Number(features[key])||0,0,1);
     a.target={bass:value('bass'),mid:value('mid'),high:value('high'),level:value('level')};
     const beat=value('beat'),now=performance.now();
     a.lastUpdate=now;
-    const onset=Math.max(beat,Math.max(0,a.target.bass-previousBass-.08)*2);
-    const wave=onset>.08||a.target.mid>.15?this.ensureWave():this.wave;
-    if(onset>.08&&now-a.lastBeat>140){
-      a.lastBeat=now;a.beats++;
-      if(wave){const x=.22+cellHash(a.beats,3,this.scene.seed)*.56,y=.25+cellHash(a.beats,9,this.scene.seed)*.5;wave.enqueue(x,y,.4+onset*1.15,.03+a.target.bass*.018);}
-    }
-    if(a.target.mid>.15&&now-(a.lastFlow||0)>120){a.lastFlow=now;if(wave)wave.enqueue(.5+Math.sin(now*.00027)*.18,.5+Math.cos(now*.00019)*.13,a.target.mid*.045,.025);}
-    wave?.accentMusic(a.target.bass,a.target.mid,beat,now/1000);
+    const {bass,mid,high}=a.target;
+    const wave=bass||mid||high||beat?this.ensureWave():this.wave;
+    wave?.music(bass,mid,high,beat,now/1000);
     return true;
   }
   clearAudio(){
     if(this.audio){this.audio.target={bass:0,mid:0,high:0,level:0};this.audio.bass=this.audio.mid=this.audio.high=this.audio.level=0;this.audio.lastUpdate=null;}
-    this.wave?.musicPhrase.reset();
+    this.wave?.resetMusic();
   }
   bindPointerInput(dragTouch=false){
     const listen=(type,handler)=>{this.canvas.addEventListener(type,handler,{passive:true});this.inputListeners.push([type,handler]);};

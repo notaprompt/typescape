@@ -38,7 +38,7 @@ final class WaveSurface {
     }
 
     func music(_ frame: AudioLevels.Frame, now: Double) {
-        typescape_wave_music(state, Double(frame.bands.x), Double(frame.bands.y), Double(frame.beat), now)
+        typescape_wave_music(state, Double(frame.bands.x), Double(frame.bands.y), Double(frame.bands.z), Double(frame.beat), now)
     }
 
     func hold(at phase: Double) -> Bool { typescape_wave_hold(state, phase) }

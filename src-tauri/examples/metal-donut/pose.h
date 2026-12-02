@@ -21,6 +21,6 @@ typedef struct { uint32_t width, height; } TypescapeWaveSize;
 TypescapeWave *typescape_wave_new(uint32_t seed, bool wake, double aspect, TypescapeWaveSize *size);
 void typescape_wave_free(TypescapeWave *wave);
 void typescape_wave_pointer(TypescapeWave *wave, double x, double y, double now);
-void typescape_wave_music(TypescapeWave *wave, double bass, double mid, double beat, double now);
+void typescape_wave_music(TypescapeWave *wave, double bass, double mid, double high, double beat, double now);
 bool typescape_wave_hold(TypescapeWave *wave, double time);
 bool typescape_wave_frame(TypescapeWave *wave, double time, float *output, size_t cells);

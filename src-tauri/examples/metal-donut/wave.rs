@@ -95,6 +95,13 @@ pub struct Wave {
     last_flow: f64,
     beat_count: u32,
     bass: f64,
+    previous_beat: f64,
+    last_audio: f64,
+    timbre: f64,
+    high_baseline: f64,
+    treble_armed: bool,
+    last_treble: f64,
+    treble_count: u32,
     music_phrase: MusicPhrase,
 }
 
@@ -130,6 +137,13 @@ impl Wave {
             last_flow: f64::NEG_INFINITY,
             beat_count: 0,
             bass: 0.0,
+            previous_beat: 0.0,
+            last_audio: f64::NEG_INFINITY,
+            timbre: 0.5,
+            high_baseline: 0.0,
+            treble_armed: true,
+            last_treble: f64::NEG_INFINITY,
+            treble_count: 0,
             music_phrase: MusicPhrase::new(),
         };
         for y in 1..height - 1 {
@@ -165,6 +179,10 @@ impl Wave {
         self.last_flow = f64::NEG_INFINITY;
         self.beat_count = 0;
         self.bass = 0.0;
+        self.previous_beat = 0.0;
+        self.last_audio = f64::NEG_INFINITY;
+        self.timbre = 0.5;
+        self.reset_treble();
         self.music_phrase = MusicPhrase::new();
         self.next_drop = 65 + (self.random() * 90.0) as u64;
         self.traveler = [
@@ -345,8 +363,34 @@ impl Wave {
         }
     }
 
-    fn music(&mut self, bass: f64, mid: f64, beat: f64, now: f64) {
-        let onset = beat.max((bass - self.bass - 0.08).max(0.0) * 2.0);
+    fn reset_treble(&mut self) {
+        self.high_baseline = 0.0;
+        self.treble_armed = true;
+        self.last_treble = f64::NEG_INFINITY;
+        self.treble_count = 0;
+    }
+
+    fn music(&mut self, bass: f64, mid: f64, high: f64, beat: f64, now: f64) {
+        let mut dt = now - self.last_audio;
+        if !(0.0..=0.5).contains(&dt) {
+            dt = 1.0 / 30.0;
+            self.timbre = 0.5;
+            self.previous_beat = 0.0;
+            self.reset_treble();
+        }
+        self.last_audio = now;
+        let total = bass + mid + high;
+        let desired = if total > 0.1 { (high + 0.5 * mid) / total } else { 0.5 };
+        self.timbre += (desired - self.timbre) * (1.0 - (-dt / 2.4).exp());
+
+        let beat_attack = beat > 0.08 && (self.previous_beat <= 0.08 || beat > self.previous_beat + 0.06);
+        self.previous_beat = beat;
+        let bass_attack = if bass >= mid.max(high) - 0.12 {
+            (bass - self.bass - 0.08).max(0.0) * 2.0
+        } else {
+            0.0
+        };
+        let onset = (if beat_attack { beat } else { 0.0 }).max(bass_attack);
         self.bass = bass;
         if onset > 0.08 && now - self.last_beat > 0.14 {
             self.last_beat = now;
@@ -359,7 +403,7 @@ impl Wave {
                 f64::from(n ^ (n >> 16)) / 4294967296.0
             };
             self.enqueue(
-                0.22 + hash(3) * 0.56,
+                0.5 + (hash(3) - 0.5) * (0.30 + 0.52 * self.timbre),
                 0.25 + hash(9) * 0.5,
                 0.4 + onset * 1.15,
                 0.03 + bass * 0.018,
@@ -368,11 +412,29 @@ impl Wave {
         if mid > 0.15 && now - self.last_flow > 0.12 {
             self.last_flow = now;
             self.enqueue(
-                0.5 + (now * 0.27).sin() * 0.18,
-                0.5 + (now * 0.19).cos() * 0.13,
-                mid * 0.045,
-                0.025,
+                0.5 + (now * 0.27).sin() * (0.09 + 0.25 * self.timbre),
+                0.5 + (now * 0.19).cos() * (0.19 - 0.09 * self.timbre),
+                mid * 0.28,
+                0.027 + mid * 0.012,
             );
+        }
+        if total == 0.0 && beat == 0.0 {
+            self.reset_treble();
+        } else {
+            let flux = high - self.high_baseline;
+            self.high_baseline += flux * (1.0 - (-dt / 0.32).exp());
+            if flux < 0.035 { self.treble_armed = true; }
+            if self.treble_armed && flux > 0.095 && high > 0.12 && now - self.last_treble > 0.105 {
+                self.treble_armed = false;
+                self.last_treble = now;
+                self.treble_count = self.treble_count.wrapping_add(1);
+                let n = f64::from(self.treble_count);
+                let sign = if self.treble_count % 2 == 1 { 1.0 } else { -1.0 };
+                let x = 0.5 + sign * (0.24 + 0.07 * (n * 1.7).sin());
+                let y = 0.43 + 0.16 * (n * 2.1).sin();
+                self.enqueue(x, y, 0.24 + 0.55 * high, 0.019);
+                self.enqueue(x + sign * 0.036, y + 0.022, -0.14 - 0.26 * high, 0.015);
+            }
         }
         if self.music_phrase.accent(bass, mid, beat, now) {
             self.enqueue(0.42, 0.55, 1.32, 0.081);
@@ -431,8 +493,8 @@ pub extern "C" fn typescape_wave_pointer(wave: &mut Wave, x: f64, y: f64, now: f
 }
 
 #[no_mangle]
-pub extern "C" fn typescape_wave_music(wave: &mut Wave, bass: f64, mid: f64, beat: f64, now: f64) {
-    wave.music(bass, mid, beat, now);
+pub extern "C" fn typescape_wave_music(wave: &mut Wave, bass: f64, mid: f64, high: f64, beat: f64, now: f64) {
+    wave.music(bass, mid, high, beat, now);
 }
 
 #[no_mangle]
@@ -542,7 +604,7 @@ mod tests {
                     for wave in [&mut normal, &mut held] {
                         let x = if (60..=90).contains(&tick) { now * 0.2 } else { -1.0 };
                         wave.pointer(x, 0.45, now);
-                        wave.music(0.3, 0.2, if tick % 17 == 0 { 0.8 } else { 0.0 }, now);
+                        wave.music(0.3, 0.2, 0.0, if tick % 17 == 0 { 0.8 } else { 0.0 }, now);
                     }
                     normal.advance(time);
                     if !typescape_wave_hold(&mut held, time) {
@@ -571,9 +633,9 @@ mod tests {
         assert_eq!(active.pending.len(), MAX_DROPS);
         active.pointer(0.99, 0.42, 4.0);
         assert_eq!(active.pending.back().unwrap().x, 0.99);
-        active.music(0.9, 0.7, 1.0, 4.0);
+        active.music(0.9, 0.7, 0.0, 1.0, 4.0);
         assert_eq!(active.beat_count, 1);
-        active.music(0.9, 0.7, 1.0, 4.04);
+        active.music(0.9, 0.7, 0.0, 1.0, 4.04);
         assert_eq!(active.beat_count, 1);
         active.advance(STEP);
         baseline.advance(STEP);
@@ -594,7 +656,7 @@ mod tests {
             let mut wave = Wave::new(17, wake, 16.0 / 9.0);
             let mut accents = Vec::new();
             for frame in 1..=frames {
-                wave.music(0.4, 0.3, beat(frame), f64::from(frame) / 20.0);
+                wave.music(0.4, 0.3, 0.0, beat(frame), f64::from(frame) / 20.0);
                 let drops: Vec<_> = wave.pending.drain(..).filter(|drop| drop.radius >= 0.07).collect();
                 if !drops.is_empty() {
                     assert_eq!(drops.len(), 2);
@@ -614,15 +676,66 @@ mod tests {
     }
 
     #[test]
+    fn frequency_bands_produce_distinct_impulses_and_a_decay_tail_only_counts_once() {
+        for wake in [false, true] {
+            let mut wave = Wave::new(37, wake, 16.0 / 9.0);
+            wave.music(0.0, 0.0, 0.8, 0.0, 1.0);
+            let first: Vec<_> = wave.pending.drain(..).collect();
+            assert_eq!(first.len(), 2);
+            assert!(first[0].x > 0.5 && first[0].strength > 0.0 && first[1].strength < 0.0);
+            for i in 1..30 {
+                wave.music(0.0, 0.0, 0.8, 0.0, 1.0 + f64::from(i) / 30.0);
+            }
+            assert!(wave.pending.is_empty(), "a sustained high tone is one attack");
+            wave.music(0.0, 0.0, 0.05, 0.0, 2.0);
+            wave.music(0.0, 0.0, 0.95, 0.0, 2.2);
+            assert_eq!(wave.pending.len(), 2);
+            assert!(wave.pending[0].x < 0.5);
+            wave.pending.clear();
+            wave.music(0.0, 0.6, 0.0, 0.0, 2.3);
+            assert_eq!(wave.pending.len(), 1);
+            assert!((wave.pending[0].strength - 0.168).abs() < 1e-7);
+            wave.pending.clear();
+            let mut mids = Wave::new(37, wake, 16.0 / 9.0);
+            mids.music(0.4, 0.7, 0.3, 0.0, 0.0);
+            assert_eq!(mids.beat_count, 0, "bass spill from a higher band is not a kick");
+            let mut drum = Wave::new(37, wake, 16.0 / 9.0);
+            for i in 0..30 {
+                drum.music(0.0, 0.0, 0.0, (-f64::from(i) / 10.0).exp(), f64::from(i) / 30.0);
+            }
+            assert_eq!(drum.beat_count, 1);
+        }
+    }
+
+    #[test]
+    fn spectral_history_moves_the_next_equal_strength_drum_and_resets_after_a_gap() {
+        let place = |bright: bool| {
+            let mut wave = Wave::new(37, false, 16.0 / 9.0);
+            for i in 0..180 {
+                wave.music(if bright { 0.0 } else { 0.06 }, 0.05, if bright { 0.8 } else { 0.0 }, 0.0, f64::from(i) / 30.0);
+                wave.pending.clear();
+            }
+            // Bass below the independent attack threshold keeps both passages at the same drum count.
+            wave.music(0.0, 0.0, 0.0, 0.8, 6.0);
+            let placement = wave.pending[0].x;
+            wave.music(0.0, 0.0, 0.0, 0.0, 7.0);
+            assert_eq!(wave.timbre, 0.5);
+            assert_eq!(wave.treble_count, 0);
+            placement
+        };
+        assert!((place(true) - place(false)).abs() > 0.015);
+    }
+
+    #[test]
     fn silence_clears_an_incomplete_buildup() {
         let mut wave = Wave::new(17, true, 16.0 / 9.0);
         for frame in 1..=78 {
             let now = f64::from(frame) / 20.0;
             if frame == 34 {
-                wave.music(0.0, 0.0, 0.0, now);
+                wave.music(0.0, 0.0, 0.0, 0.0, now);
             } else {
                 let hit = if frame < 34 { frame % 11 == 0 } else { (frame - 34) % 11 == 0 };
-                wave.music(0.4, 0.0, if hit { 0.98 } else { 0.0 }, now);
+                wave.music(0.4, 0.0, 0.0, if hit { 0.98 } else { 0.0 }, now);
             }
             let wide = wave.pending.drain(..).filter(|drop| drop.radius >= 0.07).count();
             assert_eq!(wide, if frame == 78 { 2 } else { 0 });
