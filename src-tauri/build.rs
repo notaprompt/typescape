@@ -6,6 +6,8 @@ fn main() {
                 "provider_generate",
                 "provider_image",
                 "list_image_models",
+                "list_ollama_models",
+                "check_ollama_model",
                 "resize_camera_photo",
                 "take_opened_pack",
                 "apply_wallpaper",

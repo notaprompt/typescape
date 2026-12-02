@@ -10,6 +10,8 @@
     "allow-provider-generate",
     "allow-provider-image",
     "allow-list-image-models",
+    "allow-list-ollama-models",
+    "allow-check-ollama-model",
     "allow-resize-camera-photo",
     "allow-take-opened-pack",
     "allow-apply-wallpaper",

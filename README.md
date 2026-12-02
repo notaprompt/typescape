@@ -33,7 +33,7 @@ bash scripts/package-macos.sh build
 open src-tauri/target/release/bundle/macos/Typescape.app
 ```
 
-Choose **Set wallpaper** and close the Studio window. The scene keeps running behind your icons. Stop it or reopen Studio from the Typescape menu bar icon.
+Choose **Set wallpaper** and close the Studio window. The scene keeps running behind your icons. Stop it or reopen Studio from the Typescape menu bar icon. [Memory and frame timings for six wallpapers](docs/PLAYBACK-PERFORMANCE.md)
 
 ## A few scenes
 
@@ -42,7 +42,7 @@ Choose **Set wallpaper** and close the Studio window. The scene keeps running be
 | ![A train on an elevated line at night](dist/art/last-service-thumb.webp) | ![Pale branching seaweed on cyanotype blue](dist/art/herbarium-thumb.webp) | ![White steps and cypress trees in a blue courtyard](dist/art/cypress-court-thumb.webp) |
 | A late train crosses the viaduct. | The branches of an Anna Atkins cyanotype sway in a current. | Wait on the steps. A cat lives here. |
 
-To use your own picture, choose **New → Photo**. Local editing and exports work offline. In the Mac app you can also use Ollama for scene recipes or connect your own OpenAI or OpenRouter key for image generation. Cloud generation sends your prompt and any attached reference to the provider you choose.
+To use your own picture, choose **New → Photo**. Local editing and exports work offline. For local scene recipes, open **AI → Ollama**, choose an installed model, and click **Connect**. A vision model like `qwen2.5vl:7b` can suggest three treatments for your photo. OpenAI and OpenRouter can generate new artwork with your own key. Cloud generation sends your prompt and any attached reference to the provider you choose. [See one reference and three local Ollama treatments](docs/ollama-moth.jpg)
 
 ## Where to poke
 

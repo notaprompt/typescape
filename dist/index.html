@@ -176,6 +176,11 @@
   <p class="disclosure">Bring your own AI for prompts and reference photos. Use Ollama on your Mac or a provider with your own API key.</p>
   <div class="field"><label for="provider">Engine</label><select id="provider"><option value="local">Local · no AI</option><option value="openai-image">OpenAI · Generate artwork</option><option value="openrouter">OpenRouter · Scene recipes</option><option value="openrouter-image">OpenRouter · Generate artwork</option><option value="ollama">Ollama</option></select></div>
   <div id="providerFields" hidden>
+    <div id="ollamaCatalog" hidden>
+      <div id="ollamaChoice" class="field" hidden><label for="ollamaModels">Installed on this Mac</label><select id="ollamaModels"></select></div>
+      <button id="refreshOllama" class="secondary" type="button">Refresh installed models</button>
+      <p id="ollamaListStatus" class="disclosure" role="status"></p>
+    </div>
     <div id="modelField" class="field"><label for="model">Model ID</label><input id="model" type="text" placeholder="Provider/model" autocomplete="off"></div>
     <div id="keyField" class="field"><label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off"></div>
     <div id="imageModelCatalog" hidden>
@@ -184,6 +189,7 @@
       <div id="imageModelChoice" class="field" hidden><label for="imageModels">OpenRouter image models</label><select id="imageModels"></select></div>
     </div>
     <p id="providerNote" class="disclosure"></p>
+    <p id="ollamaCheckStatus" class="disclosure" role="status" hidden></p>
   </div>
   <button id="saveSettings" class="primary full">Connect</button>
 </dialog>

@@ -358,7 +358,12 @@ fn image_base64(image: &str) -> Result<&str, String> {
     Ok(data)
 }
 
-fn verify_local_ollama_model(info: &Value, needs_vision: bool) -> Result<(), String> {
+#[derive(Debug, serde::Serialize)]
+struct OllamaCapabilities {
+    vision: bool,
+}
+
+fn verify_local_ollama_model(info: &Value, needs_vision: bool) -> Result<OllamaCapabilities, String> {
     for key in ["remote_host", "remote_model"] {
         match info.get(key) {
             None | Some(Value::Null) => (),
@@ -376,13 +381,67 @@ fn verify_local_ollama_model(info: &Value, needs_vision: bool) -> Result<(), Str
     if !supports("completion") {
         return Err("Choose an installed Ollama model that supports chat for scene planning and suggestions.".into());
     }
-    Ok(())
+    Ok(OllamaCapabilities { vision: supports("vision") })
 }
 
-async fn check_local_ollama_model(client: &reqwest::Client, model: &str, needs_vision: bool) -> Result<(), String> {
+fn ollama_discovery_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(10))
+        .build().map_err(|_| "Could not start a connection to Ollama on this Mac.".into())
+}
+
+async fn read_ollama_metadata(mut response: reqwest::Response) -> Result<Value, String> {
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Ollama model information was interrupted.")? {
+        if data.len() + chunk.len() > 4 * 1024 * 1024 {
+            return Err("Ollama model information was too large to verify.".into());
+        }
+        data.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&data).map_err(|_| "Ollama returned invalid model information.".into())
+}
+
+fn ollama_model_names(catalog: &Value) -> Result<Vec<String>, String> {
+    let entries = catalog["models"].as_array().ok_or("Ollama returned an invalid installed model list.")?;
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry["name"].as_str().or_else(|| entry["model"].as_str())
+            .ok_or("Ollama returned a model without a name.")?;
+        if !name.trim().is_empty() && name.len() <= 160 && !name.contains(char::is_control) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+#[tauri::command]
+async fn list_ollama_models(window: tauri::WebviewWindow) -> Result<Vec<String>, String> {
+    studio_only(&window)?;
+    let response = ollama_discovery_client()?.get("http://127.0.0.1:11434/api/tags")
+        .send().await.map_err(|_| "Could not reach Ollama. Start Ollama on this Mac and try again.")?;
+    if !response.status().is_success() {
+        return Err("Ollama could not list its installed models.".into());
+    }
+    ollama_model_names(&read_ollama_metadata(response).await?)
+}
+
+#[tauri::command]
+async fn check_ollama_model(window: tauri::WebviewWindow, model: String) -> Result<OllamaCapabilities, String> {
+    studio_only(&window)?;
+    let name = model.trim();
+    if name.is_empty() || name.len() > 160 || name.contains(char::is_control) {
+        return Err("Choose a valid Ollama model name.".into());
+    }
+    check_local_ollama_model(&ollama_discovery_client()?, name, false).await
+}
+
+async fn check_local_ollama_model(client: &reqwest::Client, model: &str, needs_vision: bool) -> Result<OllamaCapabilities, String> {
     // A loopback Ollama daemon can forward cloud-backed aliases. Check the model
     // with just its name before sending draft text, a scene prompt or a reference.
-    let mut response = client.post("http://127.0.0.1:11434/api/show")
+    let response = client.post("http://127.0.0.1:11434/api/show")
         .json(&json!({"model": model})).timeout(Duration::from_secs(10)).send().await
         .map_err(|error| if error.is_timeout() { "Ollama timed out while checking the installed model." }
                          else { "Could not reach Ollama. Start Ollama on this Mac." })?;
@@ -392,15 +451,7 @@ async fn check_local_ollama_model(client: &reqwest::Client, model: &str, needs_v
     if !response.status().is_success() {
         return Err("Ollama could not confirm the selected model's capabilities.".into());
     }
-    let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "Ollama model information was interrupted.")? {
-        if data.len() + chunk.len() > 4 * 1024 * 1024 {
-            return Err("Ollama model information was too large to verify.".into());
-        }
-        data.extend_from_slice(&chunk);
-    }
-    let info: Value = serde_json::from_slice(&data).map_err(|_| "Ollama returned invalid model information.")?;
-    verify_local_ollama_model(&info, needs_vision)
+    verify_local_ollama_model(&read_ollama_metadata(response).await?, needs_vision)
 }
 
 /// Keys exist only for the duration of a request. No settings, tokens, or prompts
@@ -1136,6 +1187,7 @@ pub fn run() {
         .manage(opened_pack::OpenedPacks::default())
         .manage(web_wallpaper::WebWallpaper::default())
         .invoke_handler(tauri::generate_handler![
+            list_ollama_models, check_ollama_model,
             provider_generate, provider_image, list_image_models, apply_wallpaper, get_wallpaper_scene, get_live_wallpaper_status, get_studio_visibility, get_wallpaper_motion, get_wallpaper_pointer, stop_wallpaper,
             still_wallpaper::get_wallpaper_preview_size, still_wallpaper::get_still_wallpaper_size, still_wallpaper::set_still_wallpaper,
             begin_matching_wallpaper, wallpaper_display, set_automatic_matching, still_wallpaper::set_matching_wallpaper,
@@ -1202,7 +1254,8 @@ mod pointer_tests {
     fn ollama_drafts_and_photos_require_their_capabilities_on_a_local_model() {
         let local = json!({"capabilities":["completion","vision"]});
         let text = json!({"capabilities":["completion","tools"]});
-        assert!(super::verify_local_ollama_model(&text, false).is_ok());
+        assert!(!super::verify_local_ollama_model(&text, false).unwrap().vision);
+        assert!(super::verify_local_ollama_model(&local, false).unwrap().vision);
         assert!(super::verify_local_ollama_model(&text, true).unwrap_err().contains("vision"));
         for needs_vision in [false, true] {
             assert!(super::verify_local_ollama_model(&local, needs_vision).is_ok());
@@ -1218,6 +1271,15 @@ mod pointer_tests {
                 assert!(super::verify_local_ollama_model(&invalid, needs_vision).is_err());
             }
         }
+    }
+
+    #[test]
+    fn installed_ollama_models_are_named_once_and_empty_servers_are_valid() {
+        let catalog = json!({"models": [{"name":"text:8b"}, {"name":"a/vision:7b"},
+            {"model":"text:8b"}, {"name":""}, {"name":"bad\nname"}]});
+        assert_eq!(super::ollama_model_names(&catalog).unwrap(), ["a/vision:7b", "text:8b"]);
+        assert!(super::ollama_model_names(&json!({"models":[]})).unwrap().is_empty());
+        assert!(super::ollama_model_names(&json!({})).is_err());
     }
 
     #[test]

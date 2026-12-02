@@ -94,6 +94,7 @@ let generationRequest = 0;
 let generationController;
 let refreshPromptSuggestions = () => {};
 let imageModelRequest = 0;
+let ollamaListRequest = 0, ollamaCheckRequest = 0;
 const imageModelDetails = new Map();
 let referenceSettings = false;
 let settingsKeyService;
@@ -758,7 +759,8 @@ function updateEngineControls() {
   const busy = state.busy || importing;
   const incomplete = state.mode === 'photo' && expressionCount() === 1;
   const artworkRetry = creatorSnapshot?.artworkRetry;
-  const localVision = provider === 'ollama' && !artworkRetry;
+  const localPlanner = provider === 'ollama' && !artworkRetry;
+  const localVision = localPlanner && state.engine.vision === true;
   const chooseImageModel = artworkRetry && !photoMode && !isArtworkProvider(provider);
   const editingPhoto = photoMode && creatorSnapshot?.photoEditPrompt !== undefined;
   const editingScene = sceneSourceEditPrompt() !== undefined;
@@ -768,10 +770,11 @@ function updateEngineControls() {
   byId('prompt').placeholder = referenceReady && !editingSource ? 'A portrait in a wooded setting, soft light, slow breathing…'
     : photoMode ? 'Dither, amber, slow drift…' : 'A chrome 3D knot, slow loop, reacts to my pointer…';
   byId('referenceAction').hidden = !(invoke && photoMode && (state.photo || artworkRetry));
-  byId('generateReference').textContent = localVision ? 'Plan photo looks with Ollama' : referenceReady ? 'Generate from reference' : 'Choose a reference model';
+  byId('generateReference').textContent = localVision ? 'Plan photo looks with Ollama' : localPlanner ? 'Choose an Ollama vision model' : referenceReady ? 'Generate from reference' : 'Choose a reference model';
   byId('referenceDisclosure').textContent = !state.photo && artworkRetry
     ? 'Attach a reference photo to generate another version.'
     : localVision ? 'Your local vision model chooses three treatments for this photo.'
+    : localPlanner ? 'Your current model plans scenes. A local vision model can also choose three photo treatments.'
     : referenceReady
     ? `Sends the reference photo and prompt to ${service}. Charges may apply.`
     : 'Choose an image model that accepts photos.';
@@ -1833,18 +1836,91 @@ function updateProviderFields() {
   byId('keyField').hidden = !service;
   byId('modelField').hidden = provider === 'openai-image';
   byId('imageModelCatalog').hidden = provider !== 'openrouter-image' || !invoke;
+  byId('ollamaCatalog').hidden = provider !== 'ollama' || !invoke;
   byId('model').placeholder = {
     ollama: 'qwen3:8b', 'openrouter-image': 'Image model ID',
   }[provider] || 'Provider/model';
   const note = byId('providerNote');
   if (note) {
     note.textContent = provider === 'ollama'
-      ? 'Enter an installed model from ollama list. Text models plan scenes. A vision model such as qwen2.5vl:7b can also choose looks for a photo on this Mac.'
+      ? !invoke ? 'Ollama connects from the Mac app.' : 'Choose an installed model or enter its ID. Models with vision can also plan photo treatments.'
       : provider === 'openrouter-image'
         ? 'Browse models without a key. Generation sends your prompt and any selected reference to OpenRouter. Charges may apply.'
         : service ? `Your key stays in this session. ${service} bills usage to your API account.` : '';
     note.hidden = provider === 'local';
   }
+}
+
+function resetOllamaCheck() {
+  ++ollamaCheckRequest;
+  byId('ollamaCheckStatus').hidden = true;
+  byId('ollamaCheckStatus').textContent = '';
+  byId('saveSettings').disabled = false;
+  byId('saveSettings').textContent = byId('provider').value === 'ollama' ? 'Connect' : 'Use engine';
+}
+
+function syncOllamaChoice() {
+  const choices = byId('ollamaModels');
+  choices.value = byId('model').value.trim();
+  if (choices.selectedIndex < 0) choices.selectedIndex = 0;
+}
+
+function ollamaFailure(error, fallback) {
+  // Native errors shown here are fixed instructions; never echo arbitrary service replies.
+  const message = typeof error === 'string' ? error : '';
+  if (message.startsWith('Could not reach Ollama')) return 'Start Ollama on this Mac and try again.';
+  if (message.includes('timed out')) return 'Ollama took too long to reply. Try again.';
+  if (message.startsWith('Ollama could not find')) return 'This model is not installed. Refresh the list or enter an installed model ID.';
+  if (message.startsWith('Choose an Ollama model that runs locally')) return 'Choose a model that runs on this Mac.';
+  if (message.startsWith('Choose an installed Ollama model that supports chat')) return 'Choose a model that supports chat for scene planning.';
+  if (message.startsWith('Ollama could not confirm the capabilities')) return 'Update Ollama or choose another installed model.';
+  return fallback;
+}
+
+async function loadOllamaModels() {
+  if (!invoke || byId('provider').value !== 'ollama') return;
+  const request = ++ollamaListRequest, beforeEdit = ollamaCheckRequest;
+  const current = () => request === ollamaListRequest && byId('settingsDialog').open && byId('provider').value === 'ollama';
+  const refresh = byId('refreshOllama'), status = byId('ollamaListStatus');
+  refresh.disabled = true;
+  status.textContent = 'Looking for installed models…';
+  try {
+    const models = await invoke('list_ollama_models');
+    if (!current()) return;
+    const choices = byId('ollamaModels');
+    choices.replaceChildren(new Option('Enter a model ID manually', ''), ...models.map(id => new Option(id, id)));
+    byId('ollamaChoice').hidden = !models.length;
+    const recommended = ['qwen2.5vl:7b', 'qwen3-vl:8b', 'qwen3:8b'].find(model => models.includes(model));
+    if (!byId('model').value.trim() && beforeEdit === ollamaCheckRequest) {
+      byId('model').value = recommended || (models.length === 1 ? models[0] : '');
+    }
+    syncOllamaChoice();
+    status.textContent = models.length ? '' : 'No models installed. Install one in Ollama, then refresh.';
+  } catch (error) {
+    if (current()) {
+      byId('ollamaChoice').hidden = true;
+      status.textContent = ollamaFailure(error, 'Could not list models. Refresh or enter a model ID manually.');
+    }
+  } finally {
+    if (current()) refresh.disabled = false;
+  }
+}
+
+function configureSettingsProvider() {
+  const provider = byId('provider').value;
+  ++ollamaListRequest;
+  resetOllamaCheck();
+  clearImageModels();
+  byId('ollamaChoice').hidden = true;
+  byId('ollamaListStatus').textContent = '';
+  const needsVisionModel = referenceSettings && provider === 'ollama' && !state.engine.vision;
+  byId('model').value = provider === state.engine.provider && !needsVisionModel ? state.engine.model : '';
+  updateProviderFields();
+  if (provider === 'ollama' && byId('model').value && typeof state.engine.vision === 'boolean') {
+    byId('ollamaCheckStatus').textContent = state.engine.vision ? 'Connected for scene recipes and photo treatments.' : 'Connected for scene recipes.';
+    byId('ollamaCheckStatus').hidden = false;
+  }
+  if (provider === 'ollama') loadOllamaModels();
 }
 
 function clearImageModels() {
@@ -1904,17 +1980,16 @@ async function loadImageModels() {
 
 function openSettings(preferredProvider = state.engine.provider, { reference = false } = {}) {
   referenceSettings = reference;
-  clearImageModels();
   byId('provider').value = preferredProvider;
-  byId('model').value = preferredProvider === state.engine.provider && (!reference || referenceArtworkReady()) ? state.engine.model : '';
-  updateProviderFields();
-  byId('apiKey').value = settingsKeyService && settingsKeyService === providerService(state.engine.provider) ? state.engine.apiKey : '';
   openDialog('settingsDialog');
+  configureSettingsProvider();
+  if (reference && preferredProvider === 'openrouter-image' && !referenceArtworkReady()) byId('model').value = '';
+  byId('apiKey').value = settingsKeyService && settingsKeyService === providerService(state.engine.provider) ? state.engine.apiKey : '';
   refreshPromptSuggestions();
   if (reference) loadImageModels();
 }
 
-function saveSettings() {
+async function saveSettings() {
   const provider = byId('provider').value;
   const service = providerService(provider);
   const model = provider === 'openai-image' ? '' : byId('model').value.trim();
@@ -1943,10 +2018,38 @@ function saveSettings() {
     notify('This engine requires the Mac app.', { error: true });
     return;
   }
-  state.engine = { provider, model, apiKey: service ? apiKey : '' };
+  let capabilities;
+  if (provider === 'ollama') {
+    const request = ++ollamaCheckRequest;
+    const current = () => request === ollamaCheckRequest && byId('settingsDialog').open && byId('provider').value === provider && byId('model').value.trim() === model;
+    const button = byId('saveSettings'), status = byId('ollamaCheckStatus');
+    button.disabled = true;
+    button.textContent = 'Checking model…';
+    status.hidden = true;
+    try {
+      capabilities = await invoke('check_ollama_model', { model });
+      if (!current()) return;
+      if (typeof capabilities?.vision !== 'boolean') throw Error();
+      if (referenceSettings && !capabilities.vision) {
+        status.textContent = 'This model plans scenes. Choose a model with vision for photo treatments.';
+        status.hidden = false;
+        return;
+      }
+    } catch (error) {
+      if (current()) {
+        status.textContent = ollamaFailure(error, 'Could not verify this model. Check the ID and try again.');
+        status.hidden = false;
+      }
+      return;
+    } finally {
+      if (current()) { button.disabled = false; button.textContent = 'Connect'; }
+    }
+  }
+  state.engine = { provider, model, apiKey: service ? apiKey : '', ...(capabilities && { vision: capabilities.vision }) };
   byId('settingsDialog').close();
   byId('apiKey').value = '';
   updateEngineControls();
+  if (capabilities) notify(capabilities.vision ? 'Ollama connected for scene recipes and photo treatments.' : 'Ollama connected for scene recipes.');
 }
 
 function updatePauseControl() {
@@ -2724,7 +2827,8 @@ function bindControls() {
     }
   });
   byId('generateReference').addEventListener('click', () => {
-    if (referenceArtworkReady() || (state.engine.provider === 'ollama' && !creatorSnapshot?.artworkRetry)) generate({ reference: true });
+    if (state.engine.provider === 'ollama' && !creatorSnapshot?.artworkRetry && !state.engine.vision) openSettings('ollama', { reference: true });
+    else if (referenceArtworkReady() || (state.engine.provider === 'ollama' && !creatorSnapshot?.artworkRetry)) generate({ reference: true });
     else openSettings(artworkSetupProvider(), { reference: true });
   });
   byId('newScene').addEventListener('click', () => openCreator(true));
@@ -2962,19 +3066,27 @@ function bindSettingsAndDialogs() {
   }
   byId('settingsButton').addEventListener('click', () => openSettings());
   byId('aiSettingsButton').addEventListener('click', () => openSettings());
-  byId('provider').addEventListener('change', () => {
-    clearImageModels();
-    updateProviderFields();
+  byId('provider').addEventListener('change', configureSettingsProvider);
+  byId('refreshOllama').addEventListener('click', loadOllamaModels);
+  byId('ollamaModels').addEventListener('change', event => {
+    byId('model').value = event.target.value;
+    resetOllamaCheck();
+    if (!event.target.value) byId('model').focus();
   });
   byId('loadImageModels').addEventListener('click', loadImageModels);
   byId('imageModels').addEventListener('change', (event) => {
     if (event.target.value) byId('model').value = event.target.value;
   });
-  byId('model').addEventListener('input', selectCurrentImageModel);
+  byId('model').addEventListener('input', () => {
+    if (byId('provider').value === 'ollama') { resetOllamaCheck(); syncOllamaChoice(); }
+    else selectCurrentImageModel();
+  });
   byId('saveSettings').addEventListener('click', saveSettings);
   byId('settingsDialog').addEventListener('close', () => {
     if (byId('settingsDialog').open) return;
     byId('apiKey').value = '';
+    ++ollamaListRequest;
+    resetOllamaCheck();
     clearImageModels();
     refreshPromptSuggestions();
   });
