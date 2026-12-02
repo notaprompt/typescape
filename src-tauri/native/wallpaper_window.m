@@ -177,6 +177,8 @@ bool typescape_place_wallpaper_window(void *windowPointer) {
         return false;
     }
     NSWindow *window = (__bridge NSWindow *)windowPointer;
+    // AppKit's opening animation briefly insets even a correctly sized desktop window.
+    window.animationBehavior = NSWindowAnimationBehaviorNone;
     window.level = CGWindowLevelForKey(kCGDesktopIconWindowLevelKey) - 1;
     window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
                                 NSWindowCollectionBehaviorStationary |

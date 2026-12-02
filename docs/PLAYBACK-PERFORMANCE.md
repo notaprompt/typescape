@@ -1,5 +1,11 @@
 # What a wallpaper costs to draw
 
+## Ripple and the MacBook camera area, 0.1.25
+
+In the Studio editor, Ripple draws 30 frames per second while quiet and targets 60 for 450 ms after pointer movement, a keyboard impulse, or audible input. The wave simulation and scene clock run at the same speed in both states. At a 1716 × 710 backing resolution on the M5 Pro, two quiet runs at a fixed 60 fps used 16–18% of one CPU core. The same scene at 30 fps used 11–12%. In separate runs of the adaptive editor, the canvas drew 30 frames per second at rest and 57–59 during continuous input with about 60 display callbacks per second. Input to completed paint took 19 ms at the 95th percentile in the focused sweep.
+
+On the built-in display, WindowServer initially showed the previous Hollow Current film window 16 points in from the left and 10 from the top. With AppKit’s opening animation disabled, the new window covered all 1728 × 1117 points from its first observed appearance through three seconds of sampling. On both sides of the camera, the visible menu bar took on the blue of the matched desktop picture. A foreground window covered the area below the menu bar, so those lower rows were checked separately from the desktop compositor layers. This physical test covered one display, Space, and film.
+
 ## Browsing the Library, 0.1.24
 
 On a MacBook Pro with an M5 Pro and 48 GB of memory, opening the Library took a median of 133 ms to show a moving Last Service preview. The test used an isolated WebKit 26.5 session with a 1200 × 820 viewport. The editor was paused and one Library card played at a time.

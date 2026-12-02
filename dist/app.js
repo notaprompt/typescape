@@ -615,6 +615,7 @@ function selectVariant(index) {
 function studioPreview(canvas, scene, options) {
   return new AsciiRenderer(canvas, scene, {
     previewFilm: !!native && canvas.id === 'mainCanvas',
+    adaptiveRipplePreview: canvas.id === 'mainCanvas',
     managedPhotoBitmaps: true, photoPlatesOnly: options.thumbnail === true,
     suspended: !!native && document.hidden, occluded: studioOccluded, ...options,
   });

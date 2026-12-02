@@ -642,6 +642,9 @@ private func verifyDesktopGeometry(device: MTLDevice) throws {
     let systemLevel = Int(CGWindowLevelForKey(.desktopWindow))
     func check() throws {
         view.layoutSubtreeIfNeeded()
+        guard window.animationBehavior == .none else {
+            throw RenderSetupError("The wallpaper must open at its full frame without a window animation.")
+        }
         guard let layer = view.layer as? CAMetalLayer, layer.maximumDrawableCount == 2 else {
             throw RenderSetupError("The Metal wallpaper must use a two-drawable pool.")
         }

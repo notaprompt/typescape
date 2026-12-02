@@ -195,20 +195,21 @@ test('growl visits all expressions and returns to rest; zero speed freezes it', 
   assert.equal(growlPose.call(context, 2.5).intensity, 0);
 });
 
-function clockHarness() {
+function clockHarness(options = {}) {
   const document = Object.assign(new EventTarget(), {
     hidden: false,
     createElement: () => ({ getContext: () => ({}), getBoundingClientRect: () => ({ width: 0, height: 0 }) }),
   });
   const callbacks = new Map();
-  let nextId = 0;
+  let nextId = 0, timestamp = 0;
   const { AsciiRenderer: Renderer } = runtime({
     document,
+    performance: { now: () => timestamp },
     requestAnimationFrame(callback) { callbacks.set(++nextId, callback); return nextId; },
     cancelAnimationFrame(id) { callbacks.delete(id); },
   });
   const frames = [];
-  const renderer = new Renderer(document.createElement('canvas'), { animation: 'breathe', speed: 1 });
+  const renderer = new Renderer(document.createElement('canvas'), { animation: 'breathe', speed: 1 }, options);
   renderer.render = function (time) { this.time = time; frames.push(time); };
   return {
     renderer, frames,
@@ -218,6 +219,7 @@ function clockHarness() {
       document.dispatchEvent(new Event('visibilitychange'));
     },
     tick(now) {
+      timestamp = now;
       const [id, callback] = callbacks.entries().next().value;
       callbacks.delete(id);
       callback(now);
@@ -723,6 +725,77 @@ test('desktop frame limit keeps scene time at full speed', () => {
   for (let i = 0; i < 1200; i++) clock.tick(i * 1000 / 120);
   assert.ok(Math.abs(clock.frames.length - 300) <= 1);
   assert.ok(Math.abs(clock.renderer.time - (10 - 1 / 120)) < 1e-8);
+});
+
+test('quiet Studio Ripple paints at 30 fps and the first pointer, key impulse or music input restores 60', () => {
+  for (const input of ['pointer', 'impulse', 'music']) {
+    const { renderer, frames, tick, pending } = clockHarness({ adaptiveRipplePreview: true });
+    const interaction = input === 'music' ? 'music' : 'pointer';
+    renderer.setScene({ kind: 'field', fieldStyle: 'ripple', interaction, speed: .8, animation: 'breathe' });
+    renderer.start();
+    for (let i = 0; i <= 60; i++) {
+      if (input === 'music') renderer.setAudio({ level: 0, bass: 0, mid: 0, high: 0, beat: 0 });
+      tick(i * 1000 / 60);
+    }
+    const quietFrames = frames.length;
+    assert.ok(quietFrames >= 30 && quietFrames <= 32, input + ' quiet frame count ' + quietFrames);
+    const send = () => input === 'pointer' ? renderer.setPointer(.3, .6)
+      : input === 'impulse' ? renderer.impulse() : renderer.setAudio({ beat: .8 });
+    assert.equal(send(), true);
+    tick(61 * 1000 / 60);
+    assert.equal(frames.length, quietFrames + 1, input + ' paints on the next refresh');
+    for (let i = 62; i <= 77; i++) tick(i * 1000 / 60);
+    assert.equal(frames.length, quietFrames + 17);
+    for (let i = 78; i <= 120; i++) tick(i * 1000 / 60);
+    const settledFrames = frames.length;
+    for (let i = 121; i <= 180; i++) {
+      if (input === 'pointer') renderer.setPointer(.3, .6);
+      if (input === 'music') renderer.setAudio({ level: 0, beat: 0 });
+      tick(i * 1000 / 60);
+    }
+    assert.equal(frames.length - settledFrames, 30);
+    assert.ok(Math.abs(renderer.time - 3) < 1e-8);
+    renderer.stop();
+    assert.equal(send(), false);
+    assert.equal(pending(), 0);
+  }
+});
+
+test('the preview cadence stays scoped to Ripple and preserves each other surface’s frame rate', () => {
+  for (const [fieldStyle, options, count] of [
+    ['ripple', {}, 60], ['wake', { adaptiveRipplePreview: true }, 60],
+    ['ripple', { framesPerSecond: 15 }, 15], ['ripple', { framesPerSecond: 30 }, 30],
+  ]) {
+    const { renderer, frames, tick } = clockHarness(options);
+    renderer.setScene({ kind: 'field', fieldStyle, interaction: 'ambient', speed: 1, animation: 'breathe' });
+    frames.length = 0;
+    renderer.start();
+    for (let i = 0; i < 60; i++) tick(i * 1000 / 60);
+    assert.equal(frames.length, count);
+  }
+});
+
+test('the first Ripple impulse can paint on the next 120 Hz refresh after a quiet frame', () => {
+  const { renderer, tick, frames } = clockHarness({ adaptiveRipplePreview: true });
+  renderer.setScene({ kind: 'field', fieldStyle: 'ripple', interaction: 'pointer', animation: 'breathe', speed: 1 });
+  renderer.start();
+  tick(0);
+  const count = frames.length;
+  renderer.impulse();
+  tick(1000 / 120);
+  assert.equal(frames.length, count + 1);
+});
+
+test('millisecond-rounded WebKit refresh timestamps keep a moving Studio Ripple at 60 fps', () => {
+  const { renderer, tick, frames } = clockHarness({ adaptiveRipplePreview: true });
+  renderer.setScene({ kind: 'field', fieldStyle: 'ripple', interaction: 'pointer', animation: 'breathe', speed: 1 });
+  renderer.start();
+  frames.length = 0;
+  for (let i = 0; i < 180; i++) {
+    renderer.setPointer(.3 + i / 1000, .55);
+    tick(Math.floor(i * 1000 / 60));
+  }
+  assert.equal(frames.length, 180);
 });
 
 test('a still wallpaper can render at an exact pixel size on a Retina display', () => {

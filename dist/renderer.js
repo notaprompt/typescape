@@ -79,6 +79,8 @@ function keepPreviousGlyph(previousError,nextError,hysteresis=.08) {
 const smoothstep=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 const positiveMod=(n,d)=>((n%d)+d)%d;
 const FRAME_INTERVAL=1000/60;
+const QUIET_RIPPLE_INTERVAL=1000/30;
+const RIPPLE_INPUT_HOLD_MS=450;
 const AUDIO_SAMPLE_MAX_AGE_MS=250;
 // Cubic curves keyed to the lit ridges in Lantern Reef, in source coordinates.
 const REEF_ARMS=[
@@ -1436,6 +1438,7 @@ export class AsciiRenderer {
     this.landscapeSource=options.landscapeSource;
     this.desktopFilm=options.desktopFilm===true;
     this.previewFilm=options.previewFilm===true;
+    this.adaptiveRipplePreview=options.adaptiveRipplePreview===true;
     this.demoFieldInput=options.thumbnail===true&&options.demoFieldInput===true;
     this.pointer={x:.5,y:.5,tx:.5,ty:.5,energy:0,target:0,active:false,down:false,lastEvent:0,lastPhase:null};
     this.audio={bass:0,mid:0,high:0,level:0,target:{bass:0,mid:0,high:0,level:0},lastUpdate:null};
@@ -1470,6 +1473,7 @@ export class AsciiRenderer {
   }
   setScene(scene) {
     const previous=this.scene;
+    this.rippleInputUntil=-Infinity;
     const previousPhase=previous?this.motionTime(this.time):0;
     this.scene={kind:'coast',palette:'miami',density:112,speed:.65,glow:.3,seed:17,subject:'none',renderMode:'ascii',grain:.25,preserveAccent:true,eyePoints:[],animation:'drift',atmosphere:'none',charset:'mixed',frames:[],interaction:'ambient',...scene};
     const s=this.scene;
@@ -1599,6 +1603,14 @@ export class AsciiRenderer {
     return token!==this.loadToken?this.ready:false;
   }
   canReact(mode){return !this.dead&&!this.occluded&&this.running&&this.scene.kind==='field'&&this.scene.interaction===mode&&this.scene.speed>0&&this.scene.animation!=='still';}
+  markRippleInput(now) {
+    if(this.adaptiveRipplePreview&&this.scene.fieldStyle==='ripple'){
+      const timestamp=now??performance.now();
+      // The first input can paint on the next refresh, including on ProMotion.
+      if(timestamp>=this.rippleInputUntil)this.last=null;
+      this.rippleInputUntil=timestamp+RIPPLE_INPUT_HOLD_MS;
+    }
+  }
   ensureWave(){
     if(!['ripple','wake'].includes(this.scene.fieldStyle))return null;
     const aspect=(this.width||1600)/(this.height||900),key=`${this.scene.seed}|${this.scene.fieldStyle}|${aspect.toFixed(3)}`;
@@ -1607,6 +1619,7 @@ export class AsciiRenderer {
   }
   impulse(x=.5,y=.5,strength=1){
     if(!this.canReact('pointer')||![x,y,strength].every(Number.isFinite))return false;
+    this.markRippleInput();
     const wave=this.ensureWave();
     if(wave)wave.enqueue(x,y,strength,.04);
     this.pointer.tx=clamp(x,0,1);this.pointer.ty=clamp(y,0,1);this.pointer.target=Math.max(this.pointer.target,clamp(strength,0,1.6));
@@ -1618,6 +1631,7 @@ export class AsciiRenderer {
     const p=this.pointer,now=performance.now(),distance=p.active?Math.hypot(x-p.tx,y-p.ty):0;
     const elapsed=Math.max(.012,Math.min(.15,(now-p.lastEvent)/1000||.033)),velocity=clamp(distance/elapsed,0,4);
     const pressed=down&&!p.down,entered=!p.active;
+    if(entered||distance>0||p.down!==!!down)this.markRippleInput(now);
     if(entered){p.x=x;p.y=y;}
     p.tx=x;p.ty=y;p.active=true;p.down=!!down;p.lastEvent=now;p.target=Math.max(p.target,Math.min(1,.28+velocity*.62));
     const wave=this.ensureWave();
@@ -1632,6 +1646,7 @@ export class AsciiRenderer {
     const beat=value('beat'),now=performance.now();
     a.lastUpdate=now;
     const {bass,mid,high}=a.target;
+    if(this.adaptiveRipplePreview&&Math.max(beat,bass,mid,high,a.target.level)>.04)this.markRippleInput(now);
     const wave=bass||mid||high||beat?this.ensureWave():this.wave;
     wave?.music(bass,mid,high,beat,now/1000);
     return true;
@@ -3547,13 +3562,16 @@ export class AsciiRenderer {
   drawFrame(now) {
     this.frame=null;
     if(!this.syncFrameLoop())return;
-    const interval=this.frameInterval??FRAME_INTERVAL;
+    const studioRipple=this.adaptiveRipplePreview&&this.scene.kind==='field'&&this.scene.fieldStyle==='ripple';
+    const interval=studioRipple&&now>=this.rippleInputUntil?QUIET_RIPPLE_INTERVAL:this.frameInterval??FRAME_INTERVAL;
+    // WebKit can round a 16.67 ms refresh down to 16 ms after an input resets the deadline.
+    const tolerance=studioRipple?1:.2;
     // A logical clock freezes during pause, hidden tabs and sleep/wake gaps.
     const delta=this.lastTick===null?0:now-this.lastTick;this.lastTick=now;
     if(delta>=0&&delta<250)this.time+=delta/1000;
     const elapsed=this.last===null?interval:now-this.last;
-    if(elapsed<interval-.2)return;
-    this.last=this.last===null?now:this.last+Math.max(1,Math.floor((elapsed+.2)/interval))*interval;
+    if(elapsed<interval-tolerance)return;
+    this.last=this.last===null?now:this.last+Math.max(1,Math.floor((elapsed+tolerance)/interval))*interval;
     // Demonstrate the stock field in the Library with the same inputs as desktop
     // playback. Browsing never opens the microphone or moves the system cursor.
     if(this.demoFieldInput){
