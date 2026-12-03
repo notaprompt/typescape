@@ -7,9 +7,9 @@ export const MAX_ARTWORK_OPTIONS = 3;
 // Keep only editable settings and their display name. A reset never restores old artwork or a source prompt.
 export function treatmentSettings(scene) {
   const { title, fieldStyle, renderMode, palette, charset, density, animation, speed, glow, grain,
-    atmosphere, interaction, framing = CENTERED_FRAMING } = scene;
+    atmosphere, interaction, vegetationWind = 'off', framing = CENTERED_FRAMING } = scene;
   return { title, fieldStyle, renderMode, palette, charset, density, animation, speed, glow, grain,
-    atmosphere, interaction, framing };
+    atmosphere, interaction, vegetationWind, framing };
 }
 
 function packDraft({ variants, selected, prompts = [], savedVersions = [], treatmentDefaults }) {

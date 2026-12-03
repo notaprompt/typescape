@@ -52,6 +52,7 @@ pub fn supports(scene: &Value) -> bool {
         };
         return matches!(scene["renderMode"].as_str(), Some("dither" | "painted" | "ascii" | "creature"))
             && supported_motion
+            && !matches!(scene["vegetationWind"].as_str(), Some("ambient" | "pointer"))
             && !(scene["renderMode"] == "creature" && scene["charset"] == "dots")
             && scene["interaction"] == "ambient"
             && matches!(scene["atmosphere"].as_str(), Some("none" | "snow" | "embers" | "glitter"))
@@ -83,6 +84,7 @@ pub fn supports(scene: &Value) -> bool {
 // moving originals can be presented directly by the macOS video layer.
 pub fn film_asset(scene: &Value) -> Option<&'static str> {
     if scene["kind"] != "image" || scene["renderMode"] != "painted" || scene["palette"] != "original"
+        || matches!(scene["vegetationWind"].as_str(), Some("ambient" | "pointer"))
         || scene["grain"].as_f64() != Some(0.0) || scene["atmosphere"] != "none"
         || scene["interaction"] != "ambient" || !matches!(scene["animation"].as_str(), Some("drift" | "breathe"))
         || !scene["speed"].as_f64().is_some_and(|rate| rate > 0.0 && rate <= 2.0) {
@@ -462,7 +464,7 @@ mod tests {
         for (key, value) in [
             ("image", "https://example.com/photo.jpg"), ("image", "data:image/png;base64,howdy!"),
             ("atmosphere", "fog"), ("animation", "growl"), ("renderMode", "unsupported"),
-            ("interaction", "music"),
+            ("interaction", "music"), ("vegetationWind", "ambient"), ("vegetationWind", "pointer"),
             ("artMotion", "lantern-light"), ("artMotion", "reef-pulse"),
             ("artMotion", "sky-stair"), ("artMotion", "card-glint"), ("artMotion", "vinyl-reflection"),
             ("artMotion", "vinyl-collar"),

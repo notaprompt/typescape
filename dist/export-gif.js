@@ -19,11 +19,11 @@ export function gifPlan(scene, [width, height], maxEdge = MAX_EDGE, seconds) {
   }
   const scale = maxEdge / Math.max(width, height);
   const size = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
-  if (scene.animation === 'still' || scene.speed === 0) {
+  if (!scene.vegetationWind && (scene.animation === 'still' || scene.speed === 0)) {
     return { ...size, duration: 0.1, sceneSeconds: 0, frames: 1 };
   }
   const authored = AsciiRenderer.authoredPeriod(scene);
-  const sceneSeconds = seconds ?? (authored ? authored / scene.speed : DEFAULT_SECONDS);
+  const sceneSeconds = seconds ?? (authored ? authored / (scene.vegetationWind ? 1 : scene.speed) : DEFAULT_SECONDS);
   const duration = Math.min(MAX_SECONDS, sceneSeconds);
   return { ...size, duration, sceneSeconds, frames: Math.max(2, Math.round(duration * FPS)) };
 }

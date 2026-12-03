@@ -101,6 +101,8 @@ export function validateScene(value, { allowImage = true } = {}) {
     ...(image ? { image } : {}),
     ...(wingRig ? { wingRig } : {}),
     ...(artMotion ? { artMotion } : {}),
+    ...(image && !artMotion && !wingRig && !frames.length && ['ambient','pointer'].includes(value.vegetationWind)
+      ? {vegetationWind:value.vegetationWind} : {}),
     ...(framing.some((part, i) => part !== CENTERED_FRAMING[i]) ? { framing } : {}),
   };
 }
@@ -128,11 +130,39 @@ export function parseAiScenes(text) {
     return { ...scene, title: `${label} · ${scene.title}`.slice(0, 70).trimEnd() };
   });
 }
+// Only directions about moving vegetation opt a photo into the green-pixel mask.
+function grassWindDirection(text) {
+ const foliage = /\b(?:grass|grass blades|foliage|greenery|reeds)\b/;
+ if (!foliage.test(text)) return undefined;
+ if (/\b(?:no|without|disable|stop|turn off)\s+(?:the |any |more )?(?:grass |foliage )?(?:wind|breeze|gusts?|motion|movement)\b|\b(?:grass|foliage|greenery|reeds)\s+(?:(?:perfectly|completely|is|stays?|remains?)\s+)*(?:static|still|motionless)\b|\b(?:grass |foliage )?wind off\b|\b(?:do not|don.t|never)\s+(?:(?:let|make)\s+(?:the )?(?:grass|foliage|greenery|reeds)\s+)?(?:move|animate|stir|ruffle|bend|sway)\b/.test(text)) return 'off';
+ const weather = /\b(?:wind|breeze|gusts?)\b/;
+ const subject = /\b(?:grass(?: blades)?|foliage|greenery|reeds)\s+(?:(?:to|gently|slowly|lightly|should|can|will|is|are)\s+)*(?:mov(?:e|ing)|sway|bend|ruffl|rustl|flutter|ripple|wave|react|respond)\w*\b/;
+ const command = /\b(?:move|animate|stir|sway|bend|ruffle|rustle|ripple)\s+(?:(?:only|just|the|green|tall)\s+)*(?:grass|foliage|greenery|reeds)\b/;
+ if (!weather.test(text) && !subject.test(text) && !command.test(text)) return undefined;
+ return /\b(?:cursor|mouse|pointer)\b/.test(text) && !/\b(?:no|without) (?:the |my |a )?(?:cursor|mouse|pointer)\b/.test(text) ? 'pointer' : 'ambient';
+}
+const photoClauses = text => text.toLowerCase().split(/[.,;!?\n]|\b(?:and|but)\b/);
+function requestedGrassWind(clauses) {
+ let mode;
+ for (const clause of clauses) {
+  const direction = grassWindDirection(clause);
+  if (direction) mode = direction;
+  else if (mode && mode !== 'off' && grassCursorClause(clause)) mode = 'pointer';
+ }
+ return mode;
+}
+function grassCursorClause(clause) {
+ return /\b(?:mouse|cursor|pointer)\b/.test(clause)
+  && /^(?:(?:also|let|make|with|add|enable)\s+)*(?:(?:it|them)\s+)?(?:react\w*|respond\w*|(?:cursor|mouse|pointer)[- ]gusts?)\b/.test(clause.trim());
+}
 // A subject in a photograph can itself be a mouse, a speaker or a band.
 // Look for directions addressed to the renderer before treating these as inputs.
 function photoMotionRequest(prompt, recipe) {
  const direction = prompt.toLowerCase();
- const clauses = direction.split(/[.,;!?\n]|\b(?:and|but)\b/);
+ const parts = photoClauses(direction);
+ const evidence = typeof recipe?.vegetationWindQuote === 'string' ? recipe.vegetationWindQuote.trim().toLowerCase() : '';
+ const vegetationWind = requestedGrassWind(parts) ?? (evidence && direction.includes(evidence) ? grassWindDirection(evidence) : undefined);
+ const clauses = parts.filter(clause => !grassWindDirection(clause) && !(vegetationWind && grassCursorClause(clause)));
  const mentionsInput = /\b(?:mouse|pointer|cursor|music|audio|sound|beat)s?\b/;
  const response = /\b(?:react\w*|respond\w*|follow\w*|track\w*|chase\w*|sync\w*|puls\w*|interactive|interaction|input|mode|control\w*)\b/;
  const subjectCommand = /\b(?:animate|move)\s+(?:only|just)\s+(?!(?:(?:the|this|my|entire|whole|full)\s+)*(?:image|photo(?:graph)?|picture|frame|camera|print|wallpaper|scene)\b)|\b(?:make|let|have)\s+[^,;.!?]{1,65}?\s(?:flap|blink|wag|nod|walk|run|swim|fly|dance|wave|turn its head|open its|close its)\b/;
@@ -145,7 +175,9 @@ function photoMotionRequest(prompt, recipe) {
    && ['pointer','music'].includes(requestedInteraction(clause.replace(/\b(?:beats?|sound)\b/g,'music'), 'ambient')));
  const quoted = value => typeof value === 'string' && value.trim().length >= 3 && direction.includes(value.trim().toLowerCase());
  const subjectAction = /\b(?:flap|blink|wag|nod|move|wave|walk|open|close|turn|dance|swim|jump|fly|run)\w*\b|\b\w+ing\b/;
- const subject = positiveSubject || (quoted(recipe?.subjectMotionQuote) && subjectAction.test(recipe.subjectMotionQuote.toLowerCase()));
+ const subjectQuote = recipe?.subjectMotionQuote;
+ const subject = positiveSubject || (quoted(subjectQuote) && subjectAction.test(subjectQuote.toLowerCase())
+  && clauses.some(clause => clause.includes(subjectQuote.trim().toLowerCase())));
  const locked = /\b(?:camera|background)\s+(?:(?:perfectly|completely|absolutely|stays?|remains?|must|be|is|should)\s+)*(?:still|static|fixed|locked|stationary)\b|\b(?:locked|fixed|stationary|static)\s+(?:camera|background)\b/.test(direction);
  const noParticles = /\b(?:no|without|disable)\s+(?:any\s+)?(?:particles?|particle (?:overlay|effects?)|atmospher(?:e|ic effects?))\b|\bparticles? off\b/.test(direction);
  const explicitCamera = clauses.find(clause => /\b(?:drift|breath(?:e|ing))\b/.test(clause)
@@ -153,7 +185,7 @@ function photoMotionRequest(prompt, recipe) {
    && (/\b(?:whole[- ](?:image|photo|frame)|camera|entire (?:image|photo))\b/.test(clause)
     || /^\s*(?:(?:add|use|with|also|a|an|some|slow|subtle|gentle|slight)\s+)*(?:drift|breathing)\b/.test(clause)));
  const camera = explicitCamera || (quoted(recipe?.photoMotionQuote) ? recipe.photoMotionQuote : '');
- return {subject, interaction, locked, noParticles, camera: promptSettings(camera).animation};
+ return {subject, interaction, locked, noParticles, vegetationWind, camera: promptSettings(camera).animation};
 }
 function sharedPhotoPrint(prompt) {
  const direction = prompt.toLowerCase();
@@ -174,7 +206,9 @@ export function parseAiPhotoPlan(text, photo, sourceScene, prompt = '') {
  const authoredMotion = source?.artMotion || source?.wingRig || source?.frames?.length === 2;
  const motion = photoMotionRequest(prompt, data);
  const shared = sharedPhotoPrint(prompt);
- const lockCamera = motion.locked || ((motion.subject || motion.interaction) && !['drift','breathe'].includes(motion.camera));
+ const vegetationWind = motion.vegetationWind ?? source?.vegetationWind;
+ const lockCamera = motion.locked || (vegetationWind && vegetationWind !== 'off')
+  || ((motion.subject || motion.interaction) && !['drift','breathe'].includes(motion.camera));
  const requestedAtmosphere = motion.noParticles ? 'none' : lockCamera ? promptSettings(prompt).atmosphere ?? 'none' : undefined;
  const directions = [];
  if (motion.subject) directions.push(authoredMotion ? 'These looks preserve the source’s existing subject motion.' : 'Subject animation needs two more poses in Edit source → Expression photos.');
@@ -191,7 +225,7 @@ export function parseAiPhotoPlan(text, photo, sourceScene, prompt = '') {
   const charset = dotPrint ? process : process === undefined ? treatment.charset : 'mixed';
   const {title, palette, density, animation, speed, glow, grain, atmosphere} = treatment;
   return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title:motionNotice ? photo.name || 'Photo' : title, renderMode, palette:shared.palette ?? palette, density, charset,
-   artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing,
+   artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing, vegetationWind,
    animation:authoredMotion ? source.animation : lockCamera ? 'still' : motion.camera ?? animation,
    speed:authoredMotion ? source.speed : lockCamera ? 0 : speed,
    glow, grain, atmosphere:requestedAtmosphere ?? atmosphere, subject:'none', interaction:source?.interaction ?? 'ambient', preserveAccent:source?.preserveAccent ?? true});
@@ -243,6 +277,8 @@ function requestedInteraction(prompt, current) {
 export function promptSettings(prompt, base = DEFAULT_SCENE) {
  const p = String(prompt).toLowerCase();
  const settings = {};
+ const wind = requestedGrassWind(photoClauses(p));
+ if (wind) settings.vegetationWind = wind;
  if (/amber|gold|orange|warm|sepia/.test(p)) settings.palette='amber';
  if (/miami|neon|pink|purple|violet/.test(p)) settings.palette='miami';
  if (/blue|\bice|cold|silver/.test(p)) settings.palette='ice';
@@ -443,6 +479,7 @@ export function editPhotoScene(prompt,previousPrompt,photo,scene){
   creatorCredit:sameSource?scene.creatorCredit:undefined,
   wingRig:sameSource?scene.wingRig:undefined,
   artMotion:sameSource?scene.artMotion:undefined,
+  vegetationWind:edits.vegetationWind??(sameSource?scene.vegetationWind:undefined),
   framing:sameSource?scene.framing:undefined,
   interaction:scene.interaction,
  });
@@ -468,6 +505,7 @@ export function localPhotoScenes(prompt,photo,base=DEFAULT_SCENE){
    creatorCredit:sameSource?base.creatorCredit:undefined,
    wingRig:sameSource?base.wingRig:undefined,
    artMotion:sameSource?base.artMotion:undefined,
+   vegetationWind:sameSource?base.vegetationWind:undefined,
    framing:sameSource?base.framing:undefined,
    palette:palettes[index],renderMode,
    animation:frames.length===2?'growl':'breathe',atmosphere:'none',interaction:'ambient',speed:base.speed??.6,

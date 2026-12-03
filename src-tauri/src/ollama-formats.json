@@ -149,11 +149,15 @@
     "additionalProperties": false,
     "required": [
       "subjectMotionQuote",
+      "vegetationWindQuote",
       "photoMotionQuote",
       "treatments"
     ],
     "properties": {
       "subjectMotionQuote": {
+        "type": "string"
+      },
+      "vegetationWindQuote": {
         "type": "string"
       },
       "photoMotionQuote": {

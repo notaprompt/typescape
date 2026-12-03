@@ -41,8 +41,8 @@ export function canExportVideo() {
 }
 
 export function videoLoopPlan(scene, [width, height]) {
-  if (scene.animation === 'still' || !(scene.speed > 0)) return null;
-  const duration = AsciiRenderer.authoredPeriod(scene) / scene.speed;
+  if (!scene.vegetationWind && (scene.animation === 'still' || !(scene.speed > 0))) return null;
+  const duration = AsciiRenderer.authoredPeriod(scene) / (scene.vegetationWind ? 1 : scene.speed);
   if (!(duration > 0 && duration <= MAX_CYCLE_SECONDS)) return null;
   const asset = AsciiRenderer.landscapeAsset(scene);
   // The full-frame movie is already encoded. Use it only for the same

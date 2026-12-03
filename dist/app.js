@@ -520,6 +520,10 @@ function updateScene(value, { artwork, previewDensity, deferDraft, persist = tru
   showSceneCredit(state.scene.creatorCredit);
   byId('studioCatReference').hidden = state.scene.artMotion !== 'courtyard-cat';
   const field = state.scene.kind === 'field';
+  const wind = state.scene.vegetationWind;
+  byId('vegetationWindControl').hidden = state.scene.kind !== 'image' || !!state.scene.artMotion || !!state.scene.wingRig || state.scene.frames.length > 0;
+  byId('vegetationWind').value = wind || 'off';
+  byId('speedControl').hidden = !!wind;
   const sculpture = field && SCULPTURE_STYLES.includes(state.scene.fieldStyle);
   byId('fieldControl').hidden = !field;
   byId('fieldStyle').value = state.scene.fieldStyle;
@@ -534,9 +538,9 @@ function updateScene(value, { artwork, previewDensity, deferDraft, persist = tru
   if (field && state.scene.interaction === 'music') ensureAudio().catch(error => reportError(error, 'Could not prepare audio.'));
   byId('disturb').hidden = true;
   updatePauseControl();
-  byId('previewStage').dataset.interaction = state.scene.interaction;
+  byId('previewStage').dataset.interaction = wind === 'pointer' ? 'pointer' : state.scene.interaction;
   byId('renderControl').hidden = field && !sculpture;
-  byId('animationControl').hidden = false;
+  byId('animationControl').hidden = !!wind;
   const driftOption = byId('animation').querySelector('option[value="drift"]');
   driftOption.textContent = sculpture ? 'Loop' : field ? 'Flow' : 'Drift';
   for (const value of ['breathe', 'growl']) byId('animation').querySelector(`option[value="${value}"]`).hidden = field;
@@ -1387,7 +1391,7 @@ async function previewLibraryMotion(title, load, openControl, opener) {
   try {
     const scene = await load();
     if (!current()) return;
-    const interactive = scene.kind === 'field' && scene.interaction === 'pointer';
+    const interactive = scene.vegetationWind === 'pointer' || scene.kind === 'field' && scene.interaction === 'pointer';
     byId('libraryCatReference').hidden = scene.artMotion !== 'courtyard-cat';
     const player = studioPreview(canvas, scene, {
       interactive, previewFilm: true, photoPlatesOnly: true, framesPerSecond: 24, maxPixels: 900_000,
@@ -1401,7 +1405,7 @@ async function previewLibraryMotion(title, load, openControl, opener) {
       canvas.removeAttribute('aria-hidden');
       canvas.setAttribute('aria-label', title);
       canvas.setAttribute('aria-describedby', 'libraryMotionHint');
-      hint.textContent = 'Move, click or press Enter to disturb the scene.';
+      hint.textContent = scene.vegetationWind ? 'Move the pointer across the grass to stir it.' : 'Move, click or press Enter to disturb the scene.';
       hint.hidden = false;
     } else if (scene.kind === 'field' && scene.interaction === 'music') {
       hint.textContent = 'Choose a music source in Studio.';
@@ -2145,12 +2149,12 @@ function updatePauseControl() {
   const control = byId('pause');
   const field = state.scene.kind === 'field';
   const stopped = state.paused || isStillScene(state.scene);
-  const mode = field && state.scene.interaction;
+  const mode = state.scene.vegetationWind === 'pointer' ? 'pointer' : field && state.scene.interaction;
   const resume = byId('resumeReaction');
   resume.hidden = !stopped || !['pointer', 'music'].includes(mode);
   if (!resume.hidden) resume.textContent = mode === 'pointer' ? 'Play to enable Pointer' : 'Play to enable Music';
   byId('mainCanvas').setAttribute('aria-label', mode === 'pointer' && !stopped
-    ? 'Wallpaper preview. Move, click or press Enter to disturb the scene.' : 'Wallpaper preview.');
+    ? state.scene.vegetationWind ? 'Wallpaper preview. Move the pointer across the grass to stir it.' : 'Wallpaper preview. Move, click or press Enter to disturb the scene.' : 'Wallpaper preview.');
   byId('disturb').disabled = stopped || mode !== 'pointer';
   refreshAudioButtons();
   const label = stopped ? 'Play animation' : 'Pause animation';
@@ -2235,7 +2239,7 @@ async function exportPng() {
   let canvas, capture;
   try {
     if (!renderer.size || renderer.imageLoading) throw Error('Wait for the preview to finish loading.');
-    const reactive = scene.kind === 'field' && scene.interaction !== 'ambient';
+    const reactive = scene.vegetationWind === 'pointer' || scene.kind === 'field' && scene.interaction !== 'ambient';
     const desktop = byId('desktopToggle').getAttribute('aria-pressed') === 'true';
     const useMacDisplay = !reactive && desktop && Boolean(invoke);
     const artwork = !desktop && !document.fullscreenElement && previewArtworkSize(scene);
@@ -2277,7 +2281,7 @@ async function exportPng() {
 }
 
 function isStillScene(scene) {
-  return scene.animation === 'still' || scene.speed === 0;
+  return !scene.vegetationWind && (scene.animation === 'still' || scene.speed === 0);
 }
 
 function updateWallpaperActionLabel() {
@@ -2620,7 +2624,7 @@ function bindGifMaker() {
       return;
     }
     const current = session = { scene: validateScene(state.scene), frame: videoExportFrame(), name: filename() };
-    const single = current.scene.speed === 0 || current.scene.animation === 'still';
+    const single = isStillScene(current.scene);
     length.disabled = single;
     byId('gifStatic').hidden = !single;
     byId('gifFull').hidden = single || !AsciiRenderer.authoredPeriod(current.scene);
@@ -3156,7 +3160,7 @@ function bindControls() {
     updateScene({ ...state.scene, interaction: control.dataset.reaction });
   }));
   byId('disturb').addEventListener('click', () => renderer.impulse());
-  for (const id of ['charset', 'animation', 'atmosphere']) {
+  for (const id of ['charset', 'animation', 'atmosphere', 'vegetationWind']) {
     byId(id).addEventListener('change', () => {
       adjustTreatment({ [id]: byId(id).value });
       renderVariants();
@@ -3208,7 +3212,7 @@ function bindControls() {
   byId('pause').addEventListener('click', togglePause);
   byId('resumeReaction').addEventListener('click', () => {
     togglePause();
-    byId(state.scene.interaction === 'pointer' ? 'mainCanvas' : 'openAudio').focus();
+    byId(state.scene.interaction === 'pointer' || state.scene.vegetationWind === 'pointer' ? 'mainCanvas' : 'openAudio').focus();
   });
   byId('growl').addEventListener('click', async () => {
     updateScene({ ...state.scene, animation: 'growl', speed: state.scene.speed || 1 });

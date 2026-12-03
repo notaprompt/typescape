@@ -1380,6 +1380,105 @@ function isFilmLandscape(scene) {
   return scene?.kind==='image' && Object.hasOwn(FILM_PERIODS, scene.artMotion);
 }
 
+// Work in the original photo's color space so selecting a monochrome print
+// does not discard the distinction between foliage, sky and skin.
+function greenery(r,g,b) {
+  return smoothstep((g-r-2)/24)*smoothstep((g-b-6)/23)*smoothstep((g-18)/32);
+}
+function hasVegetationWind(scene) {
+  return scene?.kind==='image' && (scene.vegetationWind==='ambient'||scene.vegetationWind==='pointer');
+}
+
+const WIND_PERIOD=8;
+class VegetationWind {
+  constructor(renderer,image,plate) {
+    const scale=Math.min(1,384/Math.max(renderer.width,renderer.height));
+    const mask=document.createElement('canvas');
+    const w=mask.width=Math.max(1,Math.round(renderer.width*scale));
+    const h=mask.height=Math.max(1,Math.round(renderer.height*scale));
+    const ctx=mask.getContext('2d',{willReadFrequently:true});
+    renderer.imageCrop(ctx,image,w,h);
+    const pixels=ctx.getImageData(0,0,w,h), coverage=new Uint8Array(w*h);
+    let left=w,top=h,right=0,bottom=0;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const index=y*w+x,i=index*4,d=pixels.data;
+      const strength=Math.round(255*greenery(d[i],d[i+1],d[i+2]));
+      coverage[index]=strength;
+      if(strength>12){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
+    }
+    if(right<=left||bottom<=top)return;
+    this.bounds=[Math.max(0,left-2)/w,Math.max(0,top-2)/h,Math.min(w,right+3)/w,Math.min(h,bottom+3)/h];
+    // A soft one-texel fringe lets a grass tip bend across its silhouette.
+    // The root holds firm; growth height comes from the detected region.
+    const weights=new Uint8Array(w*h), span=Math.max(1,bottom-top);
+    for(let y=top-1;y<=bottom+1;y++)for(let x=left-1;x<=right+1;x++){
+      if(x<0||x>=w||y<0||y>=h)continue;
+      const i=y*w+x, center=coverage[i];
+      const edge=Math.max(center,coverage[y*w+Math.max(0,x-1)],coverage[y*w+Math.min(w-1,x+1)]);
+      const lever=.26+.74*clamp((bottom-y)/span,0,1);
+      weights[i]=Math.round((.7*center+.3*edge)*lever);
+    }
+    this.mask={w,h,weights};
+    // Black paper behind permeable glyphs should move with their ink. The
+    // source plate is private to this scene and already cached by the renderer.
+    const pc=plate.getContext('2d');pc.save();pc.resetTransform();
+    pc.globalCompositeOperation='destination-over';
+    pc.fillStyle=renderer.scene.renderMode==='painted'?renderer.p[0]:'#050607';
+    pc.fillRect(0,0,plate.width,plate.height);pc.restore();
+    this.plate=plate;
+  }
+  draw(context,width,height,time,pointer) {
+    if(!this.bounds)return;
+    const [left,top,right,bottom]=this.bounds,plate=this.plate;
+    const sourceW=plate.width,sourceH=plate.height;
+    const phase=2*Math.PI*positiveMod(time,WIND_PERIOD)/WIND_PERIOD;
+    // Only rows through green areas are visited. The runs are texture samples
+    // from the already-printed plate, preserving its full device resolution.
+    const {w,h,weights}=this.mask;
+    if(!this.runs){
+      this.runs=[];
+      const cols=Math.max(1,Math.ceil(w/5)),rows=Math.max(1,Math.ceil(h/2));
+      for(let y=Math.floor(top*rows);y<Math.ceil(bottom*rows);y++){
+        const y0=y/rows,y1=(y+1)/rows;
+        const sy=Math.min(h-1,Math.floor((y+.5)*h/rows));
+        for(let x=Math.floor(left*cols);x<Math.ceil(right*cols);x++){
+          const x0=x/cols,x1=(x+1)/cols;
+          const l=weights[sy*w+Math.min(w-1,Math.floor(x0*w))]/255;
+          const m=weights[sy*w+Math.min(w-1,Math.floor((x+.5)*w/cols))]/255;
+          const r=weights[sy*w+Math.min(w-1,Math.floor(x1*w))]/255;
+          if(Math.max(l,m,r)<.045)continue;
+          this.runs.push({x0,x1,y0,y1,l:(l+m)*.5,r:(r+m)*.5});
+        }
+      }
+    }
+    const energy=pointer?.energy||0,px=pointer?.x||0,py=pointer?.y||0;
+    const dxScale=Math.min(height,width)*.017/width;
+    const aspect=width/height;
+    context.save();
+    // Clip the same integer device-pixel tiles on adjacent frames. This keeps
+    // hairlines and tiny glyph stems intact while the sample shifts beneath.
+    for(const run of this.runs){
+      const {x0,x1,y0,y1,l,r}=run,x=(x0+x1)*.5,y=(y0+y1)*.5;
+      const slow=Math.sin(phase*2-8*x+2.6*y),flutter=Math.sin(phase*5-19*x-8*y);
+      const gust=.65+.35*Math.cos(phase-4*x);
+      let displacement=dxScale*(slow*1.35+flutter*.34)*gust;
+      if(energy>.005){
+        const dist=(x-px)*aspect,dy=y-py;
+        const influence=Math.exp(-55*(dist*dist+dy*dy));
+        displacement+=dxScale*4.8*energy*(pointer.windDirection??1)*influence*(.72+.28*Math.cos(phase*3-12*x));
+      }
+      // Inverse mapping keeps every display pixel covered as blades bend.
+      const srcL=clamp(x0-l*displacement,0,1),srcR=clamp(x1-r*displacement,0,1);
+      const yPixel=Math.round(y0*sourceH), yEnd=Math.round(y1*sourceH);
+      const dstL=Math.round(x0*sourceW),dstR=Math.round(x1*sourceW);
+      if(srcR<=srcL||yEnd<=yPixel||dstR<=dstL)continue;
+      context.drawImage(plate,srcL*sourceW,yPixel,(srcR-srcL)*sourceW,yEnd-yPixel,
+        dstL/sourceW*width,yPixel/sourceH*height,(dstR-dstL)/sourceW*width,(yEnd-yPixel)/sourceH*height);
+    }
+    context.restore();
+  }
+}
+
 export class AsciiRenderer {
   static desktopOptions = Object.freeze({
     maxPixels: 8_294_400, nativeResolution: true, detailedGlyphs: true, framesPerSecond: 30,
@@ -1387,6 +1486,7 @@ export class AsciiRenderer {
   });
 
   static authoredPeriod(scene) {
+    if(hasVegetationWind(scene))return WIND_PERIOD;
     if(scene.kind==='field'&&SCULPTURE_STYLES.has(scene.fieldStyle))return SCULPTURE_PERIOD;
     if(scene.subject!=='knight'&&Object.hasOwn(LANDSCAPE_PERIODS,scene.kind))return LANDSCAPE_PERIODS[scene.kind];
     if(scene.kind==='city'&&scene.subject!=='knight')return 24;
@@ -1477,6 +1577,8 @@ export class AsciiRenderer {
     const previousPhase=previous?this.motionTime(this.time):0;
     this.scene={kind:'coast',palette:'miami',density:112,speed:.65,glow:.3,seed:17,subject:'none',renderMode:'ascii',grain:.25,preserveAccent:true,eyePoints:[],animation:'drift',atmosphere:'none',charset:'mixed',frames:[],interaction:'ambient',...scene};
     const s=this.scene;
+    if(hasVegetationWind(s))this.vegetationPlates??=new WeakMap();
+    else this.vegetationPlates=null;
     if(previous?.artMotion!==s.artMotion){this.releaseLandscape();this.landscapeFailed=false;}
     this.landscapeFrameKey='';this.brailleFilmSample=null;
     this.quietArtworkDrawn=false;
@@ -1491,13 +1593,13 @@ export class AsciiRenderer {
     // Editing playback must not re-run image matching or reallocate every canvas.
     s.framing=s.kind==='image'?photoFraming(s.framing):centeredFraming;
     const previousFraming=previous?.framing||centeredFraming;
-    const rasterChanged=!previous||s.framing.some((part,i)=>part!==previousFraming[i])
+    const rasterChanged=!previous||hasVegetationWind(previous)!==hasVegetationWind(s)||s.framing.some((part,i)=>part!==previousFraming[i])
       ||['kind','renderMode','charset','palette','preserveAccent','glow','seed','subject'].some(key=>previous[key]!==s[key]);
     if(rasterChanged){this.creatureReady=false;this.creatureFrame=-1;this.imagePlates=[];this.creatureHistory=null;this.baseDirty=true;this.failedPhotoRefit=null;}
     this.p=PALETTES[s.palette]||PALETTES.miami;
     if(!previous||previous.seed!==s.seed){this.stars=[];let r=random(s.seed);for(let i=0;i<110;i++)this.stars.push([r()*1000,r()*625,r()*.9+.1,r()*6.28]);}
     if(previous&&(previous.speed!==s.speed||previous.animation==='still'&&s.animation!=='still'))this.phaseOffset=previousPhase-this.time*s.speed;
-    if(previous&&previous.interaction!==s.interaction){this.clearPointer();this.clearAudio();if(this.wave)this.wave.queue.length=0;}
+    if(previous&&(previous.interaction!==s.interaction||previous.vegetationWind!==s.vegetationWind)){this.clearPointer();this.clearAudio();if(this.wave)this.wave.queue.length=0;}
     if(!previous||previous.kind!==s.kind||previous.fieldStyle!==s.fieldStyle||previous.seed!==s.seed){this.wave=null;this.waveKey='';}
     if(s.kind!=='field')this.releaseFieldEngine();
     if(s.kind!=='field'||!SCULPTURE_STYLES.has(s.fieldStyle))this.sculpture=null;
@@ -1602,7 +1704,11 @@ export class AsciiRenderer {
     this.render(this.time);
     return token!==this.loadToken?this.ready:false;
   }
-  canReact(mode){return !this.dead&&!this.occluded&&this.running&&this.scene.kind==='field'&&this.scene.interaction===mode&&this.scene.speed>0&&this.scene.animation!=='still';}
+  canReact(mode){
+    if(this.dead||this.occluded||this.suspended||!this.running)return false;
+    if(mode==='pointer'&&this.scene.kind==='image')return this.scene.vegetationWind==='pointer';
+    return this.scene.kind==='field'&&this.scene.interaction===mode&&this.scene.speed>0&&this.scene.animation!=='still';
+  }
   markRippleInput(now) {
     if(this.adaptiveRipplePreview&&this.scene.fieldStyle==='ripple'){
       const timestamp=now??performance.now();
@@ -1612,7 +1718,7 @@ export class AsciiRenderer {
     }
   }
   ensureWave(){
-    if(!['ripple','wake'].includes(this.scene.fieldStyle))return null;
+    if(this.scene.kind!=='field'||!['ripple','wake'].includes(this.scene.fieldStyle))return null;
     const aspect=(this.width||1600)/(this.height||900),key=`${this.scene.seed}|${this.scene.fieldStyle}|${aspect.toFixed(3)}`;
     if(!this.wave||this.waveKey!==key){this.wave=new RippleField(this.scene.seed,this.scene.fieldStyle,aspect);this.waveKey=key;}
     return this.wave;
@@ -1633,7 +1739,10 @@ export class AsciiRenderer {
     const pressed=down&&!p.down,entered=!p.active;
     if(entered||distance>0||p.down!==!!down)this.markRippleInput(now);
     if(entered){p.x=x;p.y=y;}
-    p.tx=x;p.ty=y;p.active=true;p.down=!!down;p.lastEvent=now;p.target=Math.max(p.target,Math.min(1,.28+velocity*.62));
+    const wind=hasVegetationWind(this.scene);
+    if(wind&&p.active&&Math.abs(x-p.tx)>.001)p.windDirection=Math.sign(x-p.tx);
+    if(!wind||entered||distance>.001||pressed)p.target=Math.max(p.target,Math.min(1,.28+velocity*.62));
+    p.tx=x;p.ty=y;p.active=true;p.down=!!down;p.lastEvent=now;
     const wave=this.ensureWave();
     if(wave&&(pressed||distance>.002||entered))wave.enqueue(x,y,pressed?1.2:Math.min(.55,.07+velocity*.2),pressed?.042:.019);
     return true;
@@ -1670,7 +1779,8 @@ export class AsciiRenderer {
     if(a.lastUpdate!=null&&performance.now()-a.lastUpdate>=AUDIO_SAMPLE_MAX_AGE_MS)this.clearAudio();
     const dt=p.lastPhase===null?0:clamp(t-p.lastPhase,0,.14);p.lastPhase=t;
     const chase=1-Math.exp(-dt*11);p.x+=(p.tx-p.x)*chase;p.y+=(p.ty-p.y)*chase;
-    p.target*=Math.exp(-dt*3);p.energy+=(Math.max(p.active?.32:0,p.target)-p.energy)*(1-Math.exp(-dt*8));
+    const idleEnergy=p.active&&!hasVegetationWind(this.scene) ? .32 : 0;
+    p.target*=Math.exp(-dt*3);p.energy+=(Math.max(idleEnergy,p.target)-p.energy)*(1-Math.exp(-dt*8));
     const blend=1-Math.exp(-dt*9);
     for(const key of ['bass','mid','high','level'])a[key]+=(a.target[key]-a[key])*blend;
   }
@@ -1960,10 +2070,15 @@ export class AsciiRenderer {
     return plate;
   }
   imagePlateFor(image) {
-    if(this.scene.renderMode==='painted')return this.paintedPlate(image);
-    if(this.scene.renderMode==='dither')return this.ditherPlateFor(image);
-    if(this.scene.renderMode==='creature')return this.creaturePlateFor(image);
-    return this.classicPlateFor(image);
+    let plate;
+    if(this.scene.renderMode==='painted')plate=this.paintedPlate(image);
+    else if(this.scene.renderMode==='dither')plate=this.ditherPlateFor(image);
+    else if(this.scene.renderMode==='creature')plate=this.creaturePlateFor(image);
+    else plate=this.classicPlateFor(image);
+    if(image&&hasVegetationWind(this.scene)&&!this.landscapeFilterActive){
+      this.vegetationPlates.set(plate,new VegetationWind(this,image,plate));
+    }
+    return plate;
   }
   prepareImagePlates() {
     if(this.imagePlates.length||!this.image)return;
@@ -3001,6 +3116,17 @@ export class AsciiRenderer {
   drawImageAnimation(t) {
     const c=this.ctx,w=this.width,h=this.height,s=this.scene;this.prepareImagePlates();
     c.fillStyle=s.renderMode==='painted'?this.p[0]:'#050607';c.fillRect(0,0,w,h);if(!this.imagePlates.length)return;
+    if(hasVegetationWind(s)){
+      const plate=this.imagePlates[0];
+      if(!plate)return;
+      c.save();c.imageSmoothingEnabled=s.renderMode!=='dither';c.drawImage(plate,0,0,w,h);
+      if(s.vegetationWind==='pointer')this.updateInputs(this.time);
+      this.vegetationPlates?.get(plate)?.draw(c,w,h,this.time,s.vegetationWind==='pointer'?this.pointer:null);
+      c.restore();
+      if(s.renderMode==='painted')this.drawGrain(t);
+      this.drawAtmosphere(t);
+      return;
+    }
     const moving=s.animation!=='still'&&s.speed>0,wingbeat=s.animation==='wingbeat'&&s.wingRig==='luna';
     const pose=moving?this.growlPose(t):{from:0,to:0,mix:0,intensity:0};
     const portrait=this.portraitRig&&moving&&!s.artMotion&&s.animation==='breathe';
@@ -3450,7 +3576,7 @@ export class AsciiRenderer {
   }
   isQuietArtworkFrame(t) {
     const s=this.scene;
-    if(s.atmosphere!=='none'||s.renderMode==='painted'&&s.grain>0)return false;
+    if(hasVegetationWind(s)||s.atmosphere!=='none'||s.renderMode==='painted'&&s.grain>0)return false;
     if(this.portraitRig && !s.artMotion && s.animation==='breathe') {
       return !portraitJoints(this.portraitRig,t).length &&
         (this.portraitRig===3 || portraitLids(this.portraitRig,t).every(lid=>lid===0));
@@ -3553,9 +3679,11 @@ export class AsciiRenderer {
     this.drawAtmosphere(t);
   }
   syncFrameLoop() {
+    const windPlate=this.vegetationPlates?.get(this.imagePlates?.[0]);
+    const windActive=hasVegetationWind(this.scene)&&(!windPlate||!!windPlate.bounds);
     const animating=this.running&&!this.dead&&!this.suspended&&!this.occluded&&!document.hidden
       &&!(this.photoPlatesOnly&&this.imageLoading)
-      &&this.scene.animation!=='still'&&this.scene.speed!==0;
+      &&(windActive||(this.scene.animation!=='still'&&this.scene.speed!==0));
     this.updateLandscapeOwner(isFilmLandscape(this.scene) && (animating ||
       this.landscapeSeeking && !this.suspended && !this.occluded && !document.hidden && !this.dead));
     if(!animating){

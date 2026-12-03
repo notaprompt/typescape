@@ -8,11 +8,49 @@ const source = readFileSync(new URL('../dist/renderer.js', import.meta.url), 'ut
 function runtime(globals = {}) {
   return vm.runInNewContext(
     source.replace('export class AsciiRenderer', 'class AsciiRenderer')
-      + ';({sobelEdges,edgeCharacter,keepPreviousGlyph,AsciiRenderer,RippleField,FieldEngine,growlPose:AsciiRenderer.prototype.growlPose})',
+      + ';({sobelEdges,edgeCharacter,keepPreviousGlyph,AsciiRenderer,RippleField,FieldEngine,greenery,VegetationWind,growlPose:AsciiRenderer.prototype.growlPose})',
     globals,
   );
 }
 const { sobelEdges, edgeCharacter, keepPreviousGlyph, growlPose, AsciiRenderer, RippleField } = runtime();
+
+test('wind follows source greens and stays available when the camera is still at zero speed', () => {
+  const {greenery} = runtime();
+  assert.ok(greenery(47,128,36) > .95);
+  for (const rgb of [[236,212,184], [122,171,219], [249,245,237], [25,25,25]]) {
+    assert.equal(greenery(...rgb), 0);
+  }
+  const renderer = Object.create(AsciiRenderer.prototype);
+  renderer.running = true;
+  renderer.scene = {kind: 'image', speed: 0, animation: 'still', vegetationWind: 'ambient'};
+  assert.equal(AsciiRenderer.authoredPeriod(renderer.scene), 8);
+  assert.equal(renderer.canReact('pointer'), false);
+  renderer.scene.vegetationWind = 'pointer';
+  assert.equal(renderer.canReact('pointer'), true);
+  assert.equal(renderer.canReact('music'), false);
+  renderer.occluded = true;
+  assert.equal(renderer.canReact('pointer'), false);
+  renderer.scene.vegetationWind = 'off';
+  assert.equal(AsciiRenderer.authoredPeriod(renderer.scene), undefined);
+});
+
+test('vegetation outside the bottom of a photo is detected and a photo with no foliage allocates no warp', () => {
+  const mask = new Uint8ClampedArray(20*20*4);
+  const {VegetationWind} = runtime({document: {createElement: () => ({
+    getContext: () => ({getImageData: () => ({data: mask})})
+  })}});
+  const renderer = {width: 20, height: 20, imageCrop() {}, scene: {renderMode: 'creature'}};
+  const ctx = {save(){}, resetTransform(){}, fillRect(){}, restore(){}};
+  const plate = {width: 20, height: 20, getContext: () => ctx};
+  assert.equal(new VegetationWind(renderer, {}, plate).mask, undefined);
+  for (let y=2; y<8; y++) for (let x=3; x<13; x++) mask.set([29,139,18,255],(y*20+x)*4);
+  const wind = new VegetationWind(renderer, {}, plate);
+  assert.ok(wind.bounds[3] <= .5);
+  const samples = [];
+  wind.draw({...ctx, drawImage(...args){samples.push(args);}},20,20,1,null);
+  assert.ok(samples.length);
+  assert.ok(samples.every(([, , , , , , y]) => y < 10));
+});
 
 test('the photo glyph grid retains the requested detail on desktop and follows Metal on tall crops', () => {
   for (const [width, height, columns, rows] of [

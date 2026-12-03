@@ -55,7 +55,7 @@ function openWallpaper({
     stop() { this.running = false; }
     render(phase) { this.draws.push(phase); }
     setScene(scene) { this.scene = scene; }
-    canReact(mode) { return this.running && this.scene.interaction === mode; }
+    canReact(mode) { return this.running && (this.scene.interaction === mode || this.scene.vegetationWind === mode && mode === 'pointer'); }
     setPointer(x, y) { this.points++; this.point = [x, y]; }
     clearPointer() { this.clears++; }
     clearAudio() {}
@@ -134,6 +134,25 @@ test('a paused wallpaper re-renders at a new backing scale without advancing its
   assert.equal(final.listens('change'), false);
   final.fire('change');
   assert.deepEqual(state.player.draws, [3.5, 3.5]);
+});
+
+test('a grass breeze plays on a locked photo and only cursor gusts sample the desktop pointer', async () => {
+  for (const vegetationWind of ['ambient','pointer']) {
+    const state = openWallpaper({snapshot:Promise.resolve(true),currentScene:{
+      kind:'image', image:'data:image/jpeg;base64,AAAA', animation:'still', speed:0, vegetationWind,
+    }});
+    await flush();
+    assert.equal(state.player.running,true);
+    assert.equal(state.timers.size, vegetationWind === 'pointer' ? 1 : 0);
+    if (vegetationWind === 'pointer') {
+      await state.tick();
+      assert.deepEqual(state.player.point,[.2,.8]);
+    }
+    state.reducedMotion.matches = true;
+    state.reducedMotion.fire('change');
+    assert.equal(state.timers.size,0);
+    assert.equal(state.player.running,false);
+  }
 });
 
 test('blocked wallpaper holds its frame without continuously polling or reading pointer input', async () => {
