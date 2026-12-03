@@ -63,7 +63,7 @@ async function initializeWallpaper() {
     if (!player || closed) return;
     const scene = player.scene;
     const active = motionAllowed !== false && !reducedMotion.matches && !document.hidden
-      && (scene.vegetationWind || scene.animation !== 'still' && scene.speed > 0);
+      && (scene.vegetationWind || scene.butterflyPass || scene.animation !== 'still' && scene.speed > 0);
     if (active) player.start();
     else if (player.running) {
       player.stop();

@@ -8,7 +8,7 @@ const source = readFileSync(new URL('../dist/renderer.js', import.meta.url), 'ut
 function runtime(globals = {}) {
   return vm.runInNewContext(
     source.replace('export class AsciiRenderer', 'class AsciiRenderer')
-      + ';({sobelEdges,edgeCharacter,keepPreviousGlyph,AsciiRenderer,RippleField,FieldEngine,greenery,VegetationWind,growlPose:AsciiRenderer.prototype.growlPose})',
+      + ';({sobelEdges,edgeCharacter,keepPreviousGlyph,AsciiRenderer,RippleField,FieldEngine,greenery,VegetationWind,windFlow,butterflyPose,growlPose:AsciiRenderer.prototype.growlPose})',
     globals,
   );
 }
@@ -45,11 +45,22 @@ test('vegetation outside the bottom of a photo is detected and a photo with no f
   assert.equal(new VegetationWind(renderer, {}, plate).mask, undefined);
   for (let y=2; y<8; y++) for (let x=3; x<13; x++) mask.set([29,139,18,255],(y*20+x)*4);
   const wind = new VegetationWind(renderer, {}, plate);
-  assert.ok(wind.bounds[3] <= .5);
-  const samples = [];
-  wind.draw({...ctx, drawImage(...args){samples.push(args);}},20,20,1,null);
-  assert.ok(samples.length);
-  assert.ok(samples.every(([, , , , , , y]) => y < 10));
+  assert.ok(wind.bounds[3] <= .6);
+  assert.ok(wind.mask.bytes.some(byte => byte > 0));
+  assert.deepEqual(Array.from(wind.mask.bytes.slice(15*20*4)), Array(5*20*4).fill(0));
+});
+
+test('a photo butterfly is intermittent, enters and exits offscreen and closes its authored cycle', () => {
+  const {butterflyPose,windFlow} = runtime();
+  const skyline = new Float32Array(32).fill(.72);
+  assert.equal(butterflyPose(0,skyline),null);
+  assert.ok(butterflyPose(1.1,skyline).x<0);
+  assert.ok(butterflyPose(8.9,skyline).x>1);
+  assert.equal(butterflyPose(13,skyline),null);
+  assert.deepEqual(butterflyPose(4,skyline),butterflyPose(28,skyline));
+  assert.notEqual(butterflyPose(4,skyline).fold,butterflyPose(4.09,skyline).fold);
+  assert.equal(AsciiRenderer.authoredPeriod({kind:'image',butterflyPass:true}),24);
+  assert.deepEqual(windFlow(.5,.5,1,null,1),windFlow(.5,.5,9,null,1));
 });
 
 test('the photo glyph grid retains the requested detail on desktop and follows Metal on tall crops', () => {

@@ -53,6 +53,7 @@ pub fn supports(scene: &Value) -> bool {
         return matches!(scene["renderMode"].as_str(), Some("dither" | "painted" | "ascii" | "creature"))
             && supported_motion
             && !matches!(scene["vegetationWind"].as_str(), Some("ambient" | "pointer"))
+            && scene["butterflyPass"] != true
             && !(scene["renderMode"] == "creature" && scene["charset"] == "dots")
             && scene["interaction"] == "ambient"
             && matches!(scene["atmosphere"].as_str(), Some("none" | "snow" | "embers" | "glitter"))
@@ -84,7 +85,9 @@ pub fn supports(scene: &Value) -> bool {
 // moving originals can be presented directly by the macOS video layer.
 pub fn film_asset(scene: &Value) -> Option<&'static str> {
     if scene["kind"] != "image" || scene["renderMode"] != "painted" || scene["palette"] != "original"
+        || scene["blackAndWhite"] == true
         || matches!(scene["vegetationWind"].as_str(), Some("ambient" | "pointer"))
+        || scene["butterflyPass"] == true
         || scene["grain"].as_f64() != Some(0.0) || scene["atmosphere"] != "none"
         || scene["interaction"] != "ambient" || !matches!(scene["animation"].as_str(), Some("drift" | "breathe"))
         || !scene["speed"].as_f64().is_some_and(|rate| rate > 0.0 && rate <= 2.0) {
@@ -146,12 +149,12 @@ fn photo_input(scene: &Value) -> Option<PhotoInput<'_>> {
     let mut settings = json!({
         "renderMode": scene["renderMode"].as_str()?,
         "animation": scene["animation"].as_str()?,
-        "palette": scene["palette"].as_str()?,
+        "palette": if scene["blackAndWhite"] == true { "mono" } else { scene["palette"].as_str()? },
         "density": scene["density"].as_number()?,
         "speed": scene["speed"].as_number()?,
         "atmosphere": scene["atmosphere"].as_str().unwrap_or("none"),
         "seed": scene["seed"].as_u64().unwrap_or(17).min(999_999),
-        "preserveAccent": scene["preserveAccent"].as_bool().unwrap_or(true),
+        "preserveAccent": scene["blackAndWhite"] != true && scene["preserveAccent"].as_bool().unwrap_or(true),
     });
     if scene["animation"] == "wingbeat" && scene["wingRig"] == "luna" {
         settings["wingRig"] = json!("luna");
@@ -473,6 +476,21 @@ mod tests {
             unsupported[key] = json!(value);
             assert!(!supports(&unsupported), "{key}: {value}");
         }
+    }
+
+    #[test]
+    fn monochrome_filter_keeps_the_editable_photo_palette() {
+        let mut scene = json!({"kind":"image", "image":"data:image/jpeg;base64,AAAA", "palette":"original",
+            "renderMode":"dither", "animation":"still", "speed":0.0, "density":220,
+            "interaction":"ambient", "atmosphere":"none", "preserveAccent":true, "blackAndWhite":true});
+        let gray = photo_payload(&scene).unwrap();
+        assert_eq!(gray["palette"], "mono");
+        assert_eq!(gray["preserveAccent"], false);
+        assert_eq!(scene["palette"], "original");
+        scene["blackAndWhite"] = json!(false);
+        let color = photo_payload(&scene).unwrap();
+        assert_eq!(color["palette"], "original");
+        assert_eq!(color["preserveAccent"], true);
     }
 
     #[test]

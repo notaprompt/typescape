@@ -13,6 +13,7 @@ import {
 import {
   DEFAULT_SCENE,
   CENTERED_FRAMING,
+  densityLimit,
   MAX_SCENE_ART_LENGTH,
   boundedPrompt,
   storedSourcePrompt,
@@ -522,8 +523,12 @@ function updateScene(value, { artwork, previewDensity, deferDraft, persist = tru
   const field = state.scene.kind === 'field';
   const wind = state.scene.vegetationWind;
   byId('vegetationWindControl').hidden = state.scene.kind !== 'image' || !!state.scene.artMotion || !!state.scene.wingRig || state.scene.frames.length > 0;
+  byId('butterflyControl').hidden = byId('vegetationWindControl').hidden;
+  byId('butterflyPass').checked = state.scene.butterflyPass === true;
+  byId('monochromeControl').hidden = state.scene.kind !== 'image';
+  byId('blackAndWhite').checked = state.scene.blackAndWhite === true;
   byId('vegetationWind').value = wind || 'off';
-  byId('speedControl').hidden = !!wind;
+  byId('speedControl').hidden = !!wind || !!state.scene.butterflyPass;
   const sculpture = field && SCULPTURE_STYLES.includes(state.scene.fieldStyle);
   byId('fieldControl').hidden = !field;
   byId('fieldStyle').value = state.scene.fieldStyle;
@@ -540,13 +545,13 @@ function updateScene(value, { artwork, previewDensity, deferDraft, persist = tru
   updatePauseControl();
   byId('previewStage').dataset.interaction = wind === 'pointer' ? 'pointer' : state.scene.interaction;
   byId('renderControl').hidden = field && !sculpture;
-  byId('animationControl').hidden = !!wind;
+  byId('animationControl').hidden = !!wind || !!state.scene.butterflyPass;
   const driftOption = byId('animation').querySelector('option[value="drift"]');
   driftOption.textContent = sculpture ? 'Loop' : field ? 'Flow' : 'Drift';
   for (const value of ['breathe', 'growl']) byId('animation').querySelector(`option[value="${value}"]`).hidden = field;
   byId('animation').querySelector('option[value="wingbeat"]').hidden = !state.scene.wingRig;
   byId('atmosphereControl').hidden = field;
-  byId('density').max = field || ['creature', 'dither'].includes(state.scene.renderMode) ? 320 : 140;
+  byId('density').max = densityLimit(state.scene.kind, state.scene.renderMode);
   byId('density').value = state.scene.density;
   byId('densityOut').textContent = state.scene.density;
   byId('speed').value = state.scene.speed;
@@ -756,6 +761,12 @@ function promptSuggestionMode() {
   return photo ? 'photo' : 'scene';
 }
 
+function primaryPhotoPlanner() {
+  return Boolean(invoke && state.mode === 'photo' && state.photo && state.engine.provider === 'ollama'
+    && state.engine.vision === true && !creatorSnapshot?.artworkRetry
+    && creatorSnapshot?.photoEditPrompt === undefined && expressionCount() === 0);
+}
+
 function updateEngineControls() {
   const photoMode = state.mode === 'photo';
   const provider = state.engine.provider;
@@ -772,15 +783,17 @@ function updateEngineControls() {
   const editingPhoto = photoMode && creatorSnapshot?.photoEditPrompt !== undefined;
   const editingScene = sceneSourceEditPrompt() !== undefined;
   const editingSource = editingPhoto || editingScene;
+  const primaryVision = primaryPhotoPlanner();
   byId('attachPhoto').hidden = photoMode;
   byId('attachPhoto').disabled = busy;
   byId('prompt').placeholder = referenceReady && !editingSource ? 'A portrait in a wooded setting, soft light, slow breathing…'
     : photoMode ? 'Dither, amber, slow drift…' : 'A chrome 3D knot, slow loop, reacts to my pointer…';
   byId('referenceAction').hidden = !(invoke && photoMode && (state.photo || artworkRetry));
-  byId('generateReference').textContent = localVision ? 'Plan photo looks with Ollama' : localPlanner ? 'Choose an Ollama vision model' : referenceReady ? 'Generate from reference' : 'Choose a reference model';
+  byId('generateReference').textContent = primaryVision ? 'Use photo locally' : localVision ? 'Plan photo looks with Ollama' : localPlanner ? 'Choose an Ollama vision model' : referenceReady ? 'Generate from reference' : 'Choose a reference model';
   byId('referenceDisclosure').textContent = !state.photo && artworkRetry
     ? 'Attach a reference photo to generate another version.'
-    : localVision ? 'Ollama chooses three looks. On a single photo, drift and breathing move the whole image.'
+    : primaryVision ? 'Or use the built-in print settings.'
+    : localVision ? 'Ollama plans three print treatments for this picture.'
     : localPlanner ? 'Your current model plans scenes. A local vision model can also choose three photo treatments.'
     : referenceReady
     ? `Sends the reference photo and prompt to ${service}. Charges may apply.`
@@ -806,7 +819,7 @@ function updateEngineControls() {
   byId('createTitle').textContent = title;
   const sceneLabel = artworkRetry ? 'Generate' : imageEngine ? 'Generate still image'
     : provider === 'local' ? 'Create 3 variations' : 'Plan 3 variations';
-  const label = editingSource ? 'Apply' : photoMode ? (state.photo ? 'Use photo' : 'Create') : sceneLabel;
+  const label = editingSource ? 'Apply' : primaryVision ? 'Plan photo looks with Ollama' : photoMode ? (state.photo ? 'Use photo' : 'Create') : sceneLabel;
   byId('generateLabel').textContent = importing ? 'Opening photo…'
     : state.busy ? (editingSource ? 'Applying…' : 'Creating…') : chooseImageModel ? 'Choose an image model' : label;
   byId('connectionLabel').textContent = editingScene || (editingPhoto && provider !== 'local') ? 'AI settings' : {
@@ -2281,7 +2294,7 @@ async function exportPng() {
 }
 
 function isStillScene(scene) {
-  return !scene.vegetationWind && (scene.animation === 'still' || scene.speed === 0);
+  return !scene.vegetationWind && !scene.butterflyPass && (scene.animation === 'still' || scene.speed === 0);
 }
 
 function updateWallpaperActionLabel() {
@@ -3040,11 +3053,12 @@ function bindControls() {
     if (creatorSnapshot?.artworkRetry && state.mode !== 'photo' && !isArtworkProvider(state.engine.provider)) {
       openSettings(artworkSetupProvider());
     } else {
-      generate();
+      generate({ reference: primaryPhotoPlanner() });
     }
   });
   byId('generateReference').addEventListener('click', () => {
-    if (state.engine.provider === 'ollama' && !creatorSnapshot?.artworkRetry && !state.engine.vision) openSettings('ollama', { reference: true });
+    if (primaryPhotoPlanner()) generate();
+    else if (state.engine.provider === 'ollama' && !creatorSnapshot?.artworkRetry && !state.engine.vision) openSettings('ollama', { reference: true });
     else if (referenceArtworkReady() || (state.engine.provider === 'ollama' && !creatorSnapshot?.artworkRetry)) generate({ reference: true });
     else openSettings(artworkSetupProvider(), { reference: true });
   });
@@ -3166,6 +3180,12 @@ function bindControls() {
       renderVariants();
     });
   }
+  for (const id of ['butterflyPass','blackAndWhite']) {
+    byId(id).addEventListener('change', () => {
+      adjustTreatment({ [id]:byId(id).checked });
+      renderVariants();
+    });
+  }
   byId('glow').addEventListener('change', () => {
     adjustTreatment({ glow: byId('glow').checked ? 0.35 : 0 });
     renderVariants();
@@ -3174,7 +3194,7 @@ function bindControls() {
     const renderMode = byId('renderMode').value;
     const changes = { renderMode };
     if (state.scene.kind !== 'field') {
-      changes.density = ['creature', 'dither'].includes(renderMode) ? Math.max(180, state.scene.density) : Math.min(140, state.scene.density);
+      changes.density = ['creature', 'dither'].includes(renderMode) ? Math.max(180, state.scene.density) : Math.min(densityLimit(state.scene.kind, renderMode), state.scene.density);
     }
     adjustTreatment(changes);
     renderVariants();
@@ -3859,7 +3879,8 @@ async function initializeStudio() {
     updatePhotoThumbnail();
   });
   document.addEventListener('keydown', (event) => {
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && byId('createDialog').open && !byId('settingsDialog').open) {
+    if (event.key === 'Enter' && !event.isComposing && !event.shiftKey && byId('createDialog').open && !byId('settingsDialog').open
+      && (event.metaKey || event.ctrlKey || event.target === byId('prompt') && primaryPhotoPlanner())) {
       event.preventDefault();
       byId(creatorSnapshot?.artworkRetry && state.mode === 'photo' ? 'generateReference' : 'generate').click();
     }

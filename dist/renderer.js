@@ -11,6 +11,7 @@ const PALETTES = {
   mono: ['#080b0e', '#283238', '#566269', '#a0b5ba', '#e9f4f1'],
   original: ['#070b19', '#33264e', '#8c53ba', '#fb88bd', '#74e5e4']
 };
+const GRAYSCALE_PHOTO = ['#0b0b0b','#303030','#606060','#b1b1b1','#f2f2f2'];
 const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 const centeredFraming = [0.5,0.5,1];
 function photoFraming(value) {
@@ -1136,6 +1137,7 @@ class FieldEngine {
 // pixels still between frames; palette changes, rather than noise, carry tone.
 const DITHER_BAYER_4 = Object.freeze([0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]);
 const DITHER_PALETTES = Object.freeze(Object.fromEntries(Object.entries({
+  grayscale: [[7,7,7],[56,56,56],[141,141,141],[237,237,237]],
   mono: [[5,7,9],[48,59,64],[125,148,153],[228,241,235]],
   ice: [[5,12,21],[24,57,78],[72,126,161],[205,234,245]],
   amber: [[17,10,8],[80,43,27],[170,104,53],[255,224,165]],
@@ -1227,6 +1229,18 @@ function ditherPixels(source,width,height,output,paletteName='mono',preserveAcce
   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||count>1048576
     ||!source||source.length<count*4||!output||output.length<count*4){
     throw new RangeError('Dither requires matching buffers of at most 1,048,576 pixels.');
+  }
+  // A 216-color RGB screen keeps equally bright greens, blues and skin tones distinct.
+  if(paletteName==='original' && !preserveAccent){
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const i=(y*width+x)*4,threshold=ditherThreshold(x,y)*51;
+      for(let k=0;k<3;k++){
+        const value=source[i+k],dark=value-value%51;
+        output[i+k]=dark+(value-dark>threshold?51:0);
+      }
+      output[i+3]=source[i+3];
+    }
+    return output;
   }
   const palette=Array.isArray(paletteName)?paletteName:ditherPalette(paletteName,source);
   if(palette.length<2||palette.length>16||palette.some(color=>!Array.isArray(color)||color.length!==3||color.some(value=>!Number.isFinite(value)||value<0||value>255))){
@@ -1388,95 +1402,437 @@ function greenery(r,g,b) {
 function hasVegetationWind(scene) {
   return scene?.kind==='image' && (scene.vegetationWind==='ambient'||scene.vegetationWind==='pointer');
 }
+function hasPhotoNature(scene) {
+  return hasVegetationWind(scene) || (scene?.kind==='image'&&scene.butterflyPass===true);
+}
+const WIND_PERIOD=8,BUTTERFLY_PERIOD=24;
+const WIND_FLOW_W=56,WIND_FLOW_H=32;
 
-const WIND_PERIOD=8;
+// Wind stress propagates across the grass before each tuft settles under its own
+// weight. The second, weaker rebound is phase-shifted from the first bending gust.
+function windFlow(x,y,seconds,pointer,aspect) {
+  const phase=positiveMod(seconds/WIND_PERIOD-x*.16-y*.025,1);
+  const pulse=(center,width)=>Math.exp(-(((phase-center)/width)**2));
+  const gust=pulse(.34,.13),rebound=pulse(.55,.095),after=pulse(.71,.075);
+  const ripples=Math.sin(phase*4*Math.PI-8*x+3*y);
+  let push=.09*Math.sin(phase*Math.PI*2+3*y)+.95*gust-.31*rebound+.095*after;
+  let tremor=(.09+.4*gust+.24*rebound)*Math.sin(phase*12*Math.PI-24*x+5*y)
+    +.13*ripples*gust;
+  if(pointer?.energy>.005){
+    const dx=(x-pointer.x)*aspect,dy=y-pointer.y;
+    const wake=Math.exp(-45*dx*dx-70*dy*dy)*pointer.energy;
+    push+=1.85*(pointer.windDirection??1)*wake;
+    tremor+=.36*wake*Math.sin(phase*10*Math.PI+12*x);
+  }
+  return [push,tremor];
+}
+function makeWindFlow(seconds,pointer,aspect,data) {
+  for(let y=0;y<WIND_FLOW_H;y++)for(let x=0;x<WIND_FLOW_W;x++){
+    const i=4*(y*WIND_FLOW_W+x);
+    const [push,flutter]=windFlow((x+.5)/WIND_FLOW_W,(y+.5)/WIND_FLOW_H,seconds,pointer,aspect);
+    data[i]=Math.round(clamp(128+push*45,0,255));
+    data[i+1]=Math.round(clamp(128+flutter*100,0,255));
+  }
+}
+
+// A shared formula in the fragment program and software fallback samples the ink
+// at a continuously displaced UV. There are no texture tiles or moving seams.
+const VEGETATION_VERTEX=`#version 300 es
+out vec2 localUV;
+void main(){
+  vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2);
+  localUV=vec2(p.x,1.-p.y);
+  gl_Position=vec4(p*2.-1.,0.,1.);
+}`;
+const VEGETATION_FRAGMENT=`#version 300 es
+precision highp float;
+in vec2 localUV;
+out vec4 color;
+uniform sampler2D plate, mask, flow;
+uniform vec4 crop;
+uniform vec2 amplitude,grid;
+uniform vec3 inks[4];
+uniform int dither,accent,originalRGB;
+vec3 printDither(vec3 rgb,vec2 uv){
+  if(accent!=0&&rgb.r>105./255.&&rgb.r>rgb.g*1.32&&rgb.r>rgb.b*1.48&&rgb.r-min(rgb.g,rgb.b)>55./255.)return vec3(1.,77./255.,48./255.);
+  const int bayer[16]=int[16](0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5);
+  ivec2 cell=ivec2(floor(uv*grid));
+  float threshold=(float(bayer[(cell.y&3)*4+(cell.x&3)])+.5)/16.;
+  if(originalRGB!=0){
+    vec3 levels=rgb*5.;
+    return min(floor(levels)+vec3(greaterThan(fract(levels),vec3(threshold))),vec3(5.))/5.;
+  }
+  vec3 lum=vec3(.299,.587,.114);
+  float value=dot(rgb,lum);
+  for(int i=0;i<3;i++){
+    float lo=dot(inks[i],lum),hi=dot(inks[i+1],lum);
+    if(value<=hi)return (value-lo)>threshold*(hi-lo)?inks[i+1]:inks[i];
+  }
+  return inks[3];
+}
+void main(){
+  vec2 uv=crop.xy+localUV*crop.zw;
+  vec3 plant=texture(mask,uv).rgb;
+  vec2 force=(texture(flow,uv).rg*255.-128.)/vec2(45.,100.);
+  float flex=plant.r;
+  float bend=flex*(force.x+force.y*(.13+.42*plant.g));
+  float down=flex*(.11*force.x*force.x+.07*force.y*(plant.b-.5));
+  vec4 pixel=texture(plate,clamp(uv-amplitude*vec2(bend,down),0.,1.));
+  color=dither!=0?vec4(printDither(pixel.rgb,uv),1.):pixel;
+}`;
+class WindProjector {
+  constructor() {
+    this.canvas=document.createElement('canvas');
+    try{
+      const gl=this.gl=this.canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,stencil:false,powerPreference:'low-power'});
+      if(!gl)return;
+      const program=gl.createProgram(),shaders=[];
+      try{
+        for(const [type,src] of [[gl.VERTEX_SHADER,VEGETATION_VERTEX],[gl.FRAGMENT_SHADER,VEGETATION_FRAGMENT]]){
+          const shader=gl.createShader(type);shaders.push(shader);gl.shaderSource(shader,src);gl.compileShader(shader);
+          if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error('Foliage shader is unavailable');
+          gl.attachShader(program,shader);
+        }
+        gl.linkProgram(program);
+        if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Foliage program is unavailable');
+      }finally{for(const shader of shaders)gl.deleteShader(shader);}
+      this.program=program;gl.useProgram(program);this.textures=[];
+      for(const [i,name] of ['plate','mask','flow'].entries()){
+        const texture=gl.createTexture();this.textures.push(texture);
+        gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,texture);
+        for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
+        for(const f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,f,gl.LINEAR);
+        gl.uniform1i(gl.getUniformLocation(program,name),i);
+      }
+      this.crop=gl.getUniformLocation(program,'crop');this.amplitude=gl.getUniformLocation(program,'amplitude');
+      this.dither=gl.getUniformLocation(program,'dither');this.grid=gl.getUniformLocation(program,'grid');
+      this.originalRGB=gl.getUniformLocation(program,'originalRGB');this.inks=gl.getUniformLocation(program,'inks[0]');this.accent=gl.getUniformLocation(program,'accent');
+      this.limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    }catch{this.dispose();}
+  }
+  draw(context,patch,width,height){
+    const gl=this.gl;
+    if(!this.program||gl.isContextLost()||Math.max(patch.plate.width,patch.plate.height)>this.limit)return false;
+    const src=patch.print?.photo||patch.plate,pw=src.width,ph=src.height;
+    const left=Math.floor(patch.bounds[0]*pw)/pw,top=Math.floor(patch.bounds[1]*ph)/ph;
+    const sw=Math.ceil(patch.bounds[2]*pw)/pw-left,sh=Math.ceil(patch.bounds[3]*ph)/ph-top;
+    const ow=Math.max(1,Math.round(pw*sw)),oh=Math.max(1,Math.round(ph*sh));
+    if(this.canvas.width!==ow||this.canvas.height!==oh){this.canvas.width=ow;this.canvas.height=oh;}
+    gl.useProgram(this.program);gl.viewport(0,0,ow,oh);
+    if(this.source!==patch){
+      const mask=patch.mask;
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.textures[0]);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);
+      gl.uniform1i(this.dither,patch.print?1:0);gl.uniform2f(this.grid,pw,ph);
+      if(patch.print){gl.uniform3fv(this.inks,patch.print.uniform);gl.uniform1i(this.accent,patch.print.accent?1:0);gl.uniform1i(this.originalRGB,patch.print.originalRGB?1:0);}
+      gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.textures[1]);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,mask.w,mask.h,0,gl.RGBA,gl.UNSIGNED_BYTE,mask.bytes);
+      gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.textures[2]);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,WIND_FLOW_W,WIND_FLOW_H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      this.source=patch;
+    }
+    gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,this.textures[2]);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,WIND_FLOW_W,WIND_FLOW_H,gl.RGBA,gl.UNSIGNED_BYTE,patch.flow);
+    const reach=Math.min(width,height)*.022;
+    gl.uniform4f(this.crop,left,top,sw,sh);gl.uniform2f(this.amplitude,reach/width,reach/height);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    context.drawImage(this.canvas,left*width,top*height,sw*width,sh*height);return true;
+  }
+  dispose(){
+    const gl=this.gl;
+    if(gl){for(const tex of this.textures||[])gl.deleteTexture(tex);if(this.program)gl.deleteProgram(this.program);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();}
+    this.program=null;this.gl=null;this.source=null;
+  }
+}
+
 class VegetationWind {
   constructor(renderer,image,plate) {
-    const scale=Math.min(1,384/Math.max(renderer.width,renderer.height));
-    const mask=document.createElement('canvas');
-    const w=mask.width=Math.max(1,Math.round(renderer.width*scale));
-    const h=mask.height=Math.max(1,Math.round(renderer.height*scale));
-    const ctx=mask.getContext('2d',{willReadFrequently:true});
-    renderer.imageCrop(ctx,image,w,h);
-    const pixels=ctx.getImageData(0,0,w,h), coverage=new Uint8Array(w*h);
-    let left=w,top=h,right=0,bottom=0;
-    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-      const index=y*w+x,i=index*4,d=pixels.data;
-      const strength=Math.round(255*greenery(d[i],d[i+1],d[i+2]));
-      coverage[index]=strength;
-      if(strength>12){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
+    const scale=Math.min(1,480/Math.max(renderer.width,renderer.height));
+    const sample=document.createElement('canvas'),w=sample.width=Math.max(1,Math.round(renderer.width*scale)),h=sample.height=Math.max(1,Math.round(renderer.height*scale));
+    const ctx=sample.getContext('2d',{willReadFrequently:true});renderer.imageCrop(ctx,image,w,h);
+    const pixels=ctx.getImageData(0,0,w,h).data,coverage=new Float32Array(w*h),flex=new Float32Array(w*h);
+    let left=w,top=h,right=-1,bottom=-1;this.horizon=new Float32Array(32);this.sky=new Uint8Array(32*3);
+    for(let i=0;i<w*h;i++){
+      const p=i*4,g=greenery(pixels[p],pixels[p+1],pixels[p+2]);coverage[i]=g;
+      if(g>.09){const x=i%w,y=Math.floor(i/w);left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);}
+    }
+    // Find the line of the garden/canopy and other foreground features. Positive
+    // sky headroom lets the insect fly over whichever subject a user uploads.
+    for(let i=0;i<this.horizon.length;i++){
+      const col=Math.min(w-1,Math.floor((i+.5)*w/this.horizon.length));
+      const anchor=4*(Math.floor(h*.14)*w+col);
+      const skyR=pixels[anchor]-pixels[anchor+1],skyB=pixels[anchor+2]-pixels[anchor+1];
+      let streak=0,level=.72;
+      for(let y=Math.floor(h*.22);y<h*.91;y++){
+        const index=y*w+col,k=index*4;
+        const chroma=Math.abs(pixels[k]-pixels[k+1]-skyR)+Math.abs(pixels[k+2]-pixels[k+1]-skyB);
+        streak=(coverage[index]>.16||chroma>55)?streak+1:0;
+        if(streak>=3){level=(y-2)/h;break;}
+      }
+      this.horizon[i]=clamp(level,.25,.85);
+      const surroundings=4*(Math.max(0,Math.floor((this.horizon[i]-.07)*h))*w+col);
+      this.sky.set(pixels.subarray(surroundings,surroundings+3),i*3);
     }
     if(right<=left||bottom<=top)return;
-    this.bounds=[Math.max(0,left-2)/w,Math.max(0,top-2)/h,Math.min(w,right+3)/w,Math.min(h,bottom+3)/h];
-    // A soft one-texel fringe lets a grass tip bend across its silhouette.
-    // The root holds firm; growth height comes from the detected region.
-    const weights=new Uint8Array(w*h), span=Math.max(1,bottom-top);
-    for(let y=top-1;y<=bottom+1;y++)for(let x=left-1;x<=right+1;x++){
-      if(x<0||x>=w||y<0||y>=h)continue;
-      const i=y*w+x, center=coverage[i];
-      const edge=Math.max(center,coverage[y*w+Math.max(0,x-1)],coverage[y*w+Math.min(w-1,x+1)]);
-      const lever=.26+.74*clamp((bottom-y)/span,0,1);
-      weights[i]=Math.round((.7*center+.3*edge)*lever);
-    }
-    this.mask={w,h,weights};
-    // Black paper behind permeable glyphs should move with their ink. The
-    // source plate is private to this scene and already cached by the renderer.
-    const pc=plate.getContext('2d');pc.save();pc.resetTransform();
-    pc.globalCompositeOperation='destination-over';
-    pc.fillStyle=renderer.scene.renderMode==='painted'?renderer.p[0]:'#050607';
-    pc.fillRect(0,0,plate.width,plate.height);pc.restore();
-    this.plate=plate;
-  }
-  draw(context,width,height,time,pointer) {
-    if(!this.bounds)return;
-    const [left,top,right,bottom]=this.bounds,plate=this.plate;
-    const sourceW=plate.width,sourceH=plate.height;
-    const phase=2*Math.PI*positiveMod(time,WIND_PERIOD)/WIND_PERIOD;
-    // Only rows through green areas are visited. The runs are texture samples
-    // from the already-printed plate, preserving its full device resolution.
-    const {w,h,weights}=this.mask;
-    if(!this.runs){
-      this.runs=[];
-      const cols=Math.max(1,Math.ceil(w/5)),rows=Math.max(1,Math.ceil(h/2));
-      for(let y=Math.floor(top*rows);y<Math.ceil(bottom*rows);y++){
-        const y0=y/rows,y1=(y+1)/rows;
-        const sy=Math.min(h-1,Math.floor((y+.5)*h/rows));
-        for(let x=Math.floor(left*cols);x<Math.ceil(right*cols);x++){
-          const x0=x/cols,x1=(x+1)/cols;
-          const l=weights[sy*w+Math.min(w-1,Math.floor(x0*w))]/255;
-          const m=weights[sy*w+Math.min(w-1,Math.floor((x+.5)*w/cols))]/255;
-          const r=weights[sy*w+Math.min(w-1,Math.floor(x1*w))]/255;
-          if(Math.max(l,m,r)<.045)continue;
-          this.runs.push({x0,x1,y0,y1,l:(l+m)*.5,r:(r+m)*.5});
+    // At each stem the pixels near the tip bend furthest. Small highlights or
+    // holes inside a leafy clump do not create artificial horizontal anchors.
+    const gap=Math.max(2,Math.round(h*.013));
+    for(let x=0;x<w;x++){
+      let start=-1,last=-1;
+      for(let y=0;y<=h+gap;y++){
+        if(y<h&&coverage[y*w+x]>.12){if(start<0)start=y;last=y;continue;}
+        if(start<0||y-last<=gap)continue;
+        const length=Math.max(gap*2,last-start);
+        for(let row=start;row<=last;row++){
+          const i=row*w+x,tip=clamp((last-row)/length,0,1);
+          flex[i]=coverage[i]*(.035+.965*tip*tip);
         }
+        start=last=-1;
       }
     }
-    const energy=pointer?.energy||0,px=pointer?.x||0,py=pointer?.y||0;
-    const dxScale=Math.min(height,width)*.017/width;
-    const aspect=width/height;
-    context.save();
-    // Clip the same integer device-pixel tiles on adjacent frames. This keeps
-    // hairlines and tiny glyph stems intact while the sample shifts beneath.
-    for(const run of this.runs){
-      const {x0,x1,y0,y1,l,r}=run,x=(x0+x1)*.5,y=(y0+y1)*.5;
-      const slow=Math.sin(phase*2-8*x+2.6*y),flutter=Math.sin(phase*5-19*x-8*y);
-      const gust=.65+.35*Math.cos(phase-4*x);
-      let displacement=dxScale*(slow*1.35+flutter*.34)*gust;
-      if(energy>.005){
-        const dist=(x-px)*aspect,dy=y-py;
-        const influence=Math.exp(-55*(dist*dist+dy*dy));
-        displacement+=dxScale*4.8*energy*(pointer.windDirection??1)*influence*(.72+.28*Math.cos(phase*3-12*x));
+    // A leaning blade crosses several columns. Its green tip can appear as a
+    // tiny, detached run in any single column even though it joins the turf
+    // below. Use a local crown and root line across neighboring shoots.
+    const bands=Math.max(1,Math.ceil(w/18)),roots=new Float32Array(bands),crowns=new Float32Array(bands);
+    for(let band=0;band<bands;band++){
+      const histogram=new Float32Array(h);let total=0;
+      const middle=(band+.5)*w/bands,spread=Math.max(5,w*.04);
+      for(let x=Math.max(0,Math.floor(middle-spread));x<Math.min(w,middle+spread);x++){
+        for(let y=top;y<=bottom;y++){const green=coverage[y*w+x];histogram[y]+=green;total+=green;}
       }
-      // Inverse mapping keeps every display pixel covered as blades bend.
-      const srcL=clamp(x0-l*displacement,0,1),srcR=clamp(x1-r*displacement,0,1);
-      const yPixel=Math.round(y0*sourceH), yEnd=Math.round(y1*sourceH);
-      const dstL=Math.round(x0*sourceW),dstR=Math.round(x1*sourceW);
-      if(srcR<=srcL||yEnd<=yPixel||dstR<=dstL)continue;
-      context.drawImage(plate,srcL*sourceW,yPixel,(srcR-srcL)*sourceW,yEnd-yPixel,
-        dstL/sourceW*width,yPixel/sourceH*height,(dstR-dstL)/sourceW*width,(yEnd-yPixel)/sourceH*height);
+      let acc=0;
+      for(let y=top;y<=bottom;y++){
+        acc+=histogram[y];
+        if(acc<total*.014)crowns[band]=y;
+        if(acc<total*.975)roots[band]=y;
+      }
     }
-    context.restore();
+    for(let x=left;x<=right;x++){
+      const bx=clamp((x+.5)*bands/w-.5,0,bands-1),a=Math.floor(bx),b=Math.min(bands-1,a+1),part=bx-a;
+      const crown=crowns[a]*(1-part)+crowns[b]*part,root=roots[a]*(1-part)+roots[b]*part;
+      if(root-crown<h*.035)continue;
+      for(let y=Math.max(top,Math.floor(crown-.16*h));y<Math.min(bottom+1,root);y++){
+        const k=y*w+x,lever=clamp((root-y)/(root-crown),0,1);
+        flex[k]=Math.max(flex[k],coverage[k]*.94*lever**1.5);
+      }
+    }
+    const bytes=new Uint8Array(w*h*4);
+    // Extend flex into the adjacent background by a few texels. This transports
+    // the actual silhouette and avoids a static copy of each moving tip.
+    const offsets=[[-3,0,.36],[3,0,.36],[-2,0,.70],[2,0,.70],[0,-2,.46],[0,2,.46],[-1,-1,.78],[1,-1,.78],[-1,1,.78],[1,1,.78]];
+    for(let y=Math.max(0,top-3);y<=Math.min(h-1,bottom+3);y++)for(let x=Math.max(0,left-3);x<=Math.min(w-1,right+3);x++){
+      const i=y*w+x,p=i*4;let mobile=flex[i];
+      for(const [ax,ay,weight] of offsets){
+        const xx=x+ax,yy=y+ay;
+        if(xx>=0&&xx<w&&yy>=0&&yy<h)mobile=Math.max(mobile,weight*flex[yy*w+xx]);
+      }
+      // Warm foreground details such as fur retain their original ink.
+      if(pixels[p]>pixels[p+1]*1.08&&pixels[p+1]>pixels[p+2]*1.04)mobile*=coverage[i];
+      bytes[p]=Math.round(clamp(mobile,0,1)*255);
+      bytes[p+1]=Math.round(clamp((pixels[p+1]-pixels[p+2])/85,0,1)*255);
+      bytes[p+2]=pixels[p+1];bytes[p+3]=255;
+    }
+    this.mask={w,h,bytes};
+    this.bounds=[Math.max(0,left-4)/w,Math.max(0,top-4)/h,Math.min(w,right+5)/w,Math.min(h,bottom+5)/h];
+    this.flow=new Uint8Array(WIND_FLOW_W*WIND_FLOW_H*4);this.plate=plate;
+    if(renderer.scene.renderMode==='dither'){
+      // The four printing inks stay on the page. Move the source blades before
+      // thresholding so a passing breeze never stretches a halftone dot.
+      const photo=document.createElement('canvas');
+      let pw=Math.min(640,Math.round(renderer.scene.density*2)),ph=Math.max(1,Math.round(pw*renderer.height/renderer.width));
+      if(ph>640){pw=Math.max(1,Math.round(pw*640/ph));ph=640;}
+      photo.width=pw;photo.height=ph;
+      const raw=photo.getContext('2d',{willReadFrequently:true});
+      raw.fillStyle='#050709';raw.fillRect(0,0,pw,ph);renderer.imageCrop(raw,image,pw,ph);
+      const original=raw.getImageData(0,0,pw,ph).data;
+      const inks=ditherPalette(renderer.neutralPhoto?'grayscale':renderer.scene.palette,original);
+      this.print={photo,inks,originalRGB:!renderer.neutralPhoto&&renderer.scene.palette==='original'&&renderer.scene.preserveAccent===false,tones:inks.map(([r,g,b])=>.299*r+.587*g+.114*b),
+        uniform:new Float32Array(inks.flat().map(v=>v/255)),accent:!renderer.neutralPhoto&&renderer.scene.preserveAccent!==false};
+    }
+    const pc=plate.getContext('2d');pc.save();pc.resetTransform();pc.globalCompositeOperation='destination-over';
+    pc.fillStyle=renderer.scene.renderMode==='painted'?renderer.p[0]:renderer.photoPaper||'#050607';
+    pc.fillRect(0,0,plate.width,plate.height);pc.restore();
   }
+  draw(context,width,height,time,pointer,projector) {
+    if(!this.bounds)return;
+    makeWindFlow(time,pointer,width/height,this.flow);
+    if(projector?.draw(context,this,width,height))return;
+    this.drawSoftware(context,width,height);
+  }
+  drawSoftware(context,width,height) {
+    if(!this.software){
+      const source=this.print?.photo||this.plate;
+      const sw=Math.max(1,Math.round(source.width*Math.min(1,1220/Math.max(source.width,source.height))));
+      const sh=Math.max(1,Math.round(sw*source.height/source.width));
+      const canvas=document.createElement('canvas');canvas.width=sw;canvas.height=sh;
+      const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(source,0,0,sw,sh);
+      const src=c.getImageData(0,0,sw,sh),[l,t,r,b]=this.bounds;
+      const x0=Math.floor(l*sw),y0=Math.floor(t*sh),rw=Math.max(1,Math.ceil(r*sw)-x0),rh=Math.max(1,Math.ceil(b*sh)-y0);
+      canvas.width=rw;canvas.height=rh;
+      this.software={canvas,c,src:src.data,sw,sh,x0,y0,rw,rh,out:c.createImageData(rw,rh)};
+    }
+    const {canvas,c,src,sw,sh,x0,y0,rw,rh,out}=this.software,{w,h,bytes}=this.mask;
+    const sample=(buf,wide,high,x,y,ch)=>{
+      const px=clamp(x*wide-.5,0,wide-1),py=clamp(y*high-.5,0,high-1);
+      const ix=Math.floor(px),iy=Math.floor(py),fx=px-ix,fy=py-iy;
+      const a=(iy*wide+ix)*4+ch,b=(iy*wide+Math.min(wide-1,ix+1))*4+ch;
+      const below=Math.min(iy+1,high-1)-iy;
+      return (1-fy)*(buf[a]*(1-fx)+buf[b]*fx)+fy*(buf[a+below*wide*4]*(1-fx)+buf[b+below*wide*4]*fx);
+    };
+    const reach=Math.min(width,height)*.022;
+    for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){
+      const u=(x+x0+.5)/sw,v=(y+y0+.5)/sh,k=(y*rw+x)*4;
+      const flex=sample(bytes,w,h,u,v,0)/255;
+      let a=u,b=v;
+      if(flex>.002){
+        const force=(sample(this.flow,WIND_FLOW_W,WIND_FLOW_H,u,v,0)-128)/45;
+        const flutter=(sample(this.flow,WIND_FLOW_W,WIND_FLOW_H,u,v,1)-128)/100;
+        a-=reach/width*flex*(force+flutter*(.13+.42*sample(bytes,w,h,u,v,1)/255));
+        b-=reach/height*flex*(.11*force*force+.07*flutter*(sample(bytes,w,h,u,v,2)/255-.5));
+      }
+      for(let ch=0;ch<3;ch++)out.data[k+ch]=sample(src,sw,sh,a,b,ch);
+      if(this.print?.originalRGB){
+        const threshold=ditherThreshold(x+x0,y+y0);
+        for(let j=0;j<3;j++){
+          const levels=out.data[k+j]/51,lo=Math.floor(levels);
+          out.data[k+j]=51*Math.min(5,lo+(levels-lo>threshold?1:0));
+        }
+      }else if(this.print){
+        const {tones,inks,accent}=this.print,r=out.data[k],g=out.data[k+1],blue=out.data[k+2];
+        const lum=.299*r+.587*g+.114*blue;
+        let i=0;while(i<3&&lum>tones[i+1])i++;
+        if(i<3&&lum-tones[i]>(tones[i+1]-tones[i])*ditherThreshold(x+x0,y+y0))i++;
+        const color=accent&&warmAccent(r,g,blue)?DITHER_ACCENT:inks[i];out.data.set(color,k);
+      }
+      out.data[k+3]=255;
+    }
+    c.putImageData(out,0,0);context.drawImage(canvas,x0/sw*width,y0/sh*height,rw/sw*width,rh/sh*height);
+  }
+}
+function butterflyPose(seconds,horizon) {
+  const phase=positiveMod(seconds,BUTTERFLY_PERIOD);
+  if(phase<1.1||phase>8.9)return null;
+  const p=(phase-1.1)/7.8, turn=p*Math.PI*2;
+  const x=-.09+1.18*(p+.042*Math.sin(turn)+.024*Math.sin(turn*2));
+  const ix=clamp(x,0,1)*(horizon.length-1),base=Math.floor(ix),frac=ix-base;
+  const at=k=>horizon[clamp(k,0,horizon.length-1)];
+  const level=k=>(at(k-2)+2*at(k-1)+3*at(k)+2*at(k+1)+at(k+2))/9;
+  const canopy=level(base)*(1-frac)+level(base+1)*frac;
+  const y=canopy-.063-.05*Math.sin(turn*.53)**2+.021*Math.sin(turn*1.8+.45)+.007*Math.sin(turn*5.4);
+  const glide=smoothstep((Math.cos(turn*2.2+.6)-.61)/.29);
+  const beat=phase*2*Math.PI*4.4+.96*Math.sin(phase*3.1)+.22*Math.sin(phase*5.7);
+  const folded=(.5+.5*Math.sin(beat))*(1-glide*.84);
+  return {x,y,fold:folded,bank:.38+.27*Math.sin(turn*1.6-.8),angle:-.15+.22*Math.cos(turn*1.8+.45),
+    size:.031+.007*Math.sin(turn*.80+.35),sweep:.03*Math.sin(beat-.6),
+    glint:.5+.5*Math.cos(beat),flutter:.002*Math.sin(beat-.65)*(1-glide)};
+}
+function butterflyWing(c,hind,ink,mark,lineWidth,rootTint,neutral) {
+  c.fillStyle=ink;
+  // WebKit spatially dithers a gradient's RGB channels independently; a
+  // neutral paper uses a second flat shade to keep every channel identical.
+  if(!neutral){
+    const wash=c.createLinearGradient(-.2,0,.46,1.06);
+    wash.addColorStop(0,rootTint);wash.addColorStop(.61,ink);wash.addColorStop(1,ink);c.fillStyle=wash;
+  }
+  c.beginPath();
+  if(hind){
+    c.moveTo(.07,.07);c.bezierCurveTo(.14,.29,.23,.61,.06,.79);
+    c.bezierCurveTo(-.05,.92,-.18,.90,-.25,.84);
+    c.bezierCurveTo(-.36,.87,-.44,.81,-.47,.72);
+    c.bezierCurveTo(-.59,.69,-.61,.52,-.54,.37);
+    c.bezierCurveTo(-.45,.20,-.21,.10,.07,.07);
+  }else{
+    c.moveTo(.16,.02);c.bezierCurveTo(.40,.23,.74,.73,.71,.99);
+    c.bezierCurveTo(.61,1.08,.44,1.05,.29,.96);
+    c.bezierCurveTo(.03,.88,-.24,.69,-.30,.51);
+    c.bezierCurveTo(-.27,.29,-.06,.11,.16,.02);
+  }
+  c.closePath();c.fill();
+  c.save();c.clip();
+  if(neutral){c.fillStyle=rootTint;c.beginPath();c.moveTo(-.64,-.07);c.lineTo(.22,.04);c.quadraticCurveTo(.12,.42,-.54,.67);c.closePath();c.fill();}
+  c.strokeStyle=mark;c.lineWidth=lineWidth;c.globalAlpha*=.32;
+  for(const [u,v] of (hind?[[-.51,.43],[-.38,.86],[0,.84]]:[[.58,.98],[.35,.96],[-.08,.76]])){
+    c.beginPath();c.moveTo(.10,.10);c.quadraticCurveTo((u+.14)/2,v*.40,u,v);c.stroke();
+  }
+  if(!hind){
+    c.globalAlpha=.68;c.fillStyle=mark;
+    c.beginPath();c.moveTo(.74,.77);c.quadraticCurveTo(.51,.83,.40,1.04);c.lineTo(.78,1.13);c.closePath();c.fill();
+    c.beginPath();c.ellipse(.21,.59,.048,.070,-.4,0,Math.PI*2);c.fill();
+  }
+  // A fixed stipple on the forewing follows its material through each beat.
+  c.fillStyle=mark;c.globalAlpha=.24;
+  for(let i=0;i<17;i++){
+    const x=cellHash(i,3,197),y=cellHash(i,7,49);
+    c.fillRect(-.35+.92*x,.2+.70*y,.019+.017*x,.018+.012*y);
+  }
+  c.restore();
+}
+function butterflyPaper(renderer,patch,pose) {
+  if(renderer.neutralPhoto||renderer.scene.blackAndWhite)return ['#292929','#414141','#777777','#adadad','#dedede'];
+  const ix=clamp(Math.floor(pose.x*32),0,31)*3;
+  const sky=patch.sky.subarray(ix,ix+3);
+  const bases=[[31,37,33],[66,69,59],[121,128,111],[179,186,162],[228,229,206]];
+  return bases.map((tone,i)=>'rgb('+tone.map((v,j)=>Math.round(v*.86+sky[j]*.14)).join(',')+')');
+}
+function drawPhotoButterfly(c,scene,palette,pose,width,height) {
+  if(!pose)return;
+  const scale=Math.max(2,Math.min(width,height)*pose.size);
+  const ink=palette[0],light=palette[4],mid=palette[3],shade=palette[2];
+  c.save();c.translate(pose.x*width,(pose.y+pose.flutter)*height);c.rotate(pose.angle);c.scale(scale,scale);
+  const rough=scene.renderMode==='dither',neutral=scene.blackAndWhite||scene.palette==='mono'&&scene.preserveAccent===false;
+  for(const side of [-1,1]){
+    const fold=pose.fold*(side<0?1.23:1.34),spread=Math.cos(fold),lift=Math.sin(fold);
+    const s=side*spread*Math.cos(pose.bank)-lift*Math.sin(pose.bank);
+    c.save();
+    c.transform(1,0,side*spread*.11-lift*.29+pose.sweep,s,0,0);
+    butterflyWing(c,true,side<0?shade:mid,ink,rough?.034:.020,shade,neutral);
+    butterflyWing(c,false,side<0?mid:light,ink,rough?.038:.024,side<0?shade:mid,neutral);
+    c.restore();
+  }
+  c.fillStyle=ink;c.beginPath();c.ellipse(-.04,0,.41,.065,.06,0,Math.PI*2);c.fill();
+  c.fillStyle=shade;c.beginPath();c.ellipse(.17,-.018,.14,.085,-.15,0,Math.PI*2);c.fill();
+  c.fillStyle=ink;c.beginPath();c.arc(.31,-.028,.066,0,Math.PI*2);c.fill();
+  c.strokeStyle=ink;c.lineWidth=.027;c.beginPath();c.moveTo(.33,-.03);c.quadraticCurveTo(.48,-.14,.53,-.26);c.moveTo(.34,-.01);c.quadraticCurveTo(.48,-.065,.58,-.10);c.stroke();
+  c.restore();
+}
+
+// Print the passing insect at the same grid origin and ink levels as a Dither
+// photo. A tiny scratch plate keeps the original anatomy at this print size.
+function drawButterflyPrint(renderer,patch,pose) {
+  const c=renderer.ctx,s=renderer.scene,w=renderer.width,h=renderer.height;
+  const paper=butterflyPaper(renderer,patch,pose);
+  if(s.renderMode!=='dither'){drawPhotoButterfly(c,s,paper,pose,w,h);return;}
+  let cols=Math.min(640,Math.round(s.density*2)),rows=Math.max(1,Math.round(cols*h/w));
+  if(rows>640){cols=Math.max(1,Math.round(cols*640/rows));rows=640;}
+  const sx=cols/w,sy=rows/h,radius=Math.min(w,h)*.065;
+  const pw=Math.ceil(radius*sx*2)+4,ph=Math.ceil(radius*sy*2)+4;
+  const left=Math.floor(pose.x*cols-pw/2),top=Math.floor((pose.y+pose.flutter)*rows-ph/2);
+  const stamp=patch.butterflyStamp??=document.createElement('canvas');
+  if(stamp.width!==pw||stamp.height!==ph){stamp.width=pw;stamp.height=ph;}
+  const ink=stamp.getContext('2d',{willReadFrequently:true});ink.resetTransform();ink.clearRect(0,0,pw,ph);
+  ink.setTransform(sx,0,0,sy,-left,-top);drawPhotoButterfly(ink,s,paper,pose,w,h);
+  const frame=ink.getImageData(0,0,pw,ph),arr=frame.data;
+  const palette=patch.print?.inks||ditherPalette(renderer.neutralPhoto?'grayscale':s.palette);
+  const tones=patch.print?.tones||palette.map(([r,g,b])=>.299*r+.587*g+.114*b);
+  const original=!renderer.neutralPhoto&&s.palette==='original'&&s.preserveAccent===false;
+  for(let y=0;y<ph;y++)for(let x=0;x<pw;x++){
+    const p=(y*pw+x)*4,threshold=ditherThreshold(left+x,top+y);
+    if(arr[p+3]/255<=threshold){arr[p+3]=0;continue;}
+    arr[p+3]=255;
+    if(original){
+      for(let ch=0;ch<3;ch++){
+        const level=arr[p+ch]/51,lo=Math.floor(level);
+        arr[p+ch]=51*Math.min(5,lo+(level-lo>threshold?1:0));
+      }
+    }else{
+      const value=.299*arr[p]+.587*arr[p+1]+.114*arr[p+2];let n=0;
+      while(n<3&&value>tones[n+1])n++;
+      if(n<3&&value-tones[n]>(tones[n+1]-tones[n])*threshold)n++;
+      arr.set(palette[n],p);
+    }
+  }
+  ink.putImageData(frame,0,0);c.drawImage(stamp,left/sx,top/sy,pw/sx,ph/sy);
 }
 
 export class AsciiRenderer {
@@ -1486,6 +1842,7 @@ export class AsciiRenderer {
   });
 
   static authoredPeriod(scene) {
+    if(scene?.kind==='image'&&scene.butterflyPass===true)return BUTTERFLY_PERIOD;
     if(hasVegetationWind(scene))return WIND_PERIOD;
     if(scene.kind==='field'&&SCULPTURE_STYLES.has(scene.fieldStyle))return SCULPTURE_PERIOD;
     if(scene.subject!=='knight'&&Object.hasOwn(LANDSCAPE_PERIODS,scene.kind))return LANDSCAPE_PERIODS[scene.kind];
@@ -1571,14 +1928,17 @@ export class AsciiRenderer {
     this.observer?.observe(canvas);this.setScene(scene);
     if(this.interactive)this.bindPointerInput(options.dragTouch===true);
   }
+  get photoPalette() { return this.scene.blackAndWhite ? 'mono' : this.scene.palette; }
+  get photoKeepsAccent() { return !this.scene.blackAndWhite && this.scene.preserveAccent; }
   setScene(scene) {
     const previous=this.scene;
     this.rippleInputUntil=-Infinity;
     const previousPhase=previous?this.motionTime(this.time):0;
     this.scene={kind:'coast',palette:'miami',density:112,speed:.65,glow:.3,seed:17,subject:'none',renderMode:'ascii',grain:.25,preserveAccent:true,eyePoints:[],animation:'drift',atmosphere:'none',charset:'mixed',frames:[],interaction:'ambient',...scene};
     const s=this.scene;
-    if(hasVegetationWind(s))this.vegetationPlates??=new WeakMap();
+    if(hasPhotoNature(s))this.vegetationPlates??=new WeakMap();
     else this.vegetationPlates=null;
+    if(!hasVegetationWind(s)||previous?.image!==s.image){this.windProjector?.dispose();this.windProjector=null;}
     if(previous?.artMotion!==s.artMotion){this.releaseLandscape();this.landscapeFailed=false;}
     this.landscapeFrameKey='';this.brailleFilmSample=null;
     this.quietArtworkDrawn=false;
@@ -1587,16 +1947,18 @@ export class AsciiRenderer {
     if(s.artMotion!=='delay-line')this.delayBeam=null;
     if(s.artMotion!=='atlas-spiral')this.atlasOverlay=null;
     if(s.artMotion!=='reef-pulse')this.reefPatch=null;
-    if(s.artMotion!=='reef-pulse'||previous?.palette!==s.palette)this.reefGlow=null;
-    s.density=clamp(Number(s.density)||112,40,s.renderMode==='creature'||s.renderMode==='dither'||s.kind==='field'?320:140);
+    if(s.artMotion!=='reef-pulse'||previous?.palette!==s.palette||previous?.blackAndWhite!==s.blackAndWhite)this.reefGlow=null;
+    s.density=clamp(Number(s.density)||112,40,s.renderMode==='creature'||s.renderMode==='dither'||s.kind==='field'?320:s.kind==='image'&&s.renderMode==='ascii'?240:140);
     s.speed=clamp(Number(s.speed)||0,0,2);s.glow=clamp(Number(s.glow)||0,0,1);s.grain=clamp(Number(s.grain)||0,0,1);
     // Editing playback must not re-run image matching or reallocate every canvas.
     s.framing=s.kind==='image'?photoFraming(s.framing):centeredFraming;
     const previousFraming=previous?.framing||centeredFraming;
-    const rasterChanged=!previous||hasVegetationWind(previous)!==hasVegetationWind(s)||s.framing.some((part,i)=>part!==previousFraming[i])
-      ||['kind','renderMode','charset','palette','preserveAccent','glow','seed','subject'].some(key=>previous[key]!==s[key]);
+    const rasterChanged=!previous||hasPhotoNature(previous)!==hasPhotoNature(s)||s.framing.some((part,i)=>part!==previousFraming[i])
+      ||['kind','renderMode','charset','palette','preserveAccent','blackAndWhite','glow','seed','subject'].some(key=>previous[key]!==s[key]);
     if(rasterChanged){this.creatureReady=false;this.creatureFrame=-1;this.imagePlates=[];this.creatureHistory=null;this.baseDirty=true;this.failedPhotoRefit=null;}
-    this.p=PALETTES[s.palette]||PALETTES.miami;
+    this.neutralPhoto=s.kind==='image' && this.photoPalette==='mono' && !this.photoKeepsAccent;
+    this.photoPaper=this.neutralPhoto?'#060606':'#050607';
+    this.p=this.neutralPhoto?GRAYSCALE_PHOTO:PALETTES[s.palette]||PALETTES.miami;
     if(!previous||previous.seed!==s.seed){this.stars=[];let r=random(s.seed);for(let i=0;i<110;i++)this.stars.push([r()*1000,r()*625,r()*.9+.1,r()*6.28]);}
     if(previous&&(previous.speed!==s.speed||previous.animation==='still'&&s.animation!=='still'))this.phaseOffset=previousPhase-this.time*s.speed;
     if(previous&&(previous.interaction!==s.interaction||previous.vegetationWind!==s.vegetationWind)){this.clearPointer();this.clearAudio();if(this.wave)this.wave.queue.length=0;}
@@ -1923,9 +2285,9 @@ export class AsciiRenderer {
     const scale=this.photoPlatesOnly&&!this.fullSizePaintedPlates?Math.min(this.dpr,1/imageCoverScale(this.width,this.height,image,zoom)):this.dpr;
     const {plate,ctx}=this.newPlate(scale);
     this.imageBounds=this.imageCrop(ctx,image,this.width,this.height);
-    if(this.scene.palette!=='original'){
+    if(this.photoPalette!=='original'){
       const frame=ctx.getImageData(0,0,plate.width,plate.height),d=frame.data,low=rgb(this.p[0]),high=rgb(this.p[4]);
-      for(let i=0;i<d.length;i+=4){if(this.scene.preserveAccent&&warmAccent(d[i],d[i+1],d[i+2]))continue;
+      for(let i=0;i<d.length;i+=4){if(this.photoKeepsAccent&&warmAccent(d[i],d[i+1],d[i+2]))continue;
         const f=Math.pow((d[i]*.299+d[i+1]*.587+d[i+2]*.114)/255,.93);
         for(let j=0;j<3;j++)d[i+j]=Math.round(low[j]*(1-f)+high[j]*f);
       }ctx.putImageData(frame,0,0);
@@ -1935,7 +2297,7 @@ export class AsciiRenderer {
   sampleImage(image,cellWidth=4,cellHeight=6,t=0) {
     const w=this.cols*cellWidth,h=this.rows*cellHeight,canvas=this.creatureSample,ctx=this.creatureSampleCtx;
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
-    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#050607';ctx.fillRect(0,0,w,h);
+    ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=this.photoPaper;ctx.fillRect(0,0,w,h);
     if(image)this.imageBounds=this.imageCrop(ctx,image,w,h);
     else{this.drawMotion(t);ctx.drawImage(this.source,0,0,w,h);}
     return {pixels:ctx.getImageData(0,0,w,h).data,w,h};
@@ -1980,8 +2342,8 @@ export class AsciiRenderer {
     this.creatureHistory=history;return plate;
   }
   glyphColor(red,green,blue,mean,tone) {
-    const s=this.scene,accent=s.preserveAccent&&warmAccent(red,green,blue);
-    if(s.palette!=='original'&&!accent){const tint=rgb(this.p[4]),lum=mean*255;red=tint[0]*mean*.8+lum*.2;green=tint[1]*mean*.8+lum*.2;blue=tint[2]*mean*.8+lum*.2;}
+    const s=this.scene,accent=this.photoKeepsAccent&&warmAccent(red,green,blue);
+    if(this.photoPalette!=='original'&&!accent){const tint=rgb(this.p[4]),lum=mean*255;red=tint[0]*mean*.8+lum*.2;green=tint[1]*mean*.8+lum*.2;blue=tint[2]*mean*.8+lum*.2;}
     const lum=red*.299+green*.587+blue*.114,saturation=accent?1:.74,lift=accent?1.65:1.27+s.glow*.12;
     const channel=value=>Math.round(clamp((lum*(1-saturation)+value*saturation)*lift+tone*8,0,255));
     return `rgb(${channel(red)},${channel(green)},${channel(blue)})`;
@@ -2047,7 +2409,14 @@ export class AsciiRenderer {
     ctx.font=`${ch*.94}px "SFMono-Regular",Consolas,"Liberation Mono",monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
     for(let y=0;y<this.rows;y++)for(let x=0;x<this.cols;x++){
       const i=((y*3+1)*w+x*3+1)*4,r=pixels[i],g=pixels[i+1],b=pixels[i+2],lum=(r*.299+g*.587+b*.114)/255,tone=Math.pow(lum,.7);
-      if(tone<.03)continue;ctx.fillStyle=this.glyphColor(r,g,b,lum,tone);ctx.fillText(ramp[Math.floor(clamp(tone,0,1)*(ramp.length-1))],(x+.5)*cw,(y+.5)*ch);
+      if(tone<.03)continue;
+      ctx.fillStyle=this.glyphColor(r,g,b,lum,tone);
+      // A terminal cell can carry paper as well as ink. Tint the paper with the
+      // same sample so the subject still reads when the characters shrink.
+      ctx.globalAlpha=.29;
+      ctx.fillRect(x*cw,y*ch,cw,ch);
+      ctx.globalAlpha=1;
+      ctx.fillText(ramp[Math.floor(clamp(tone,0,1)*(ramp.length-1))],(x+.5)*cw,(y+.5)*ch);
     }return plate;
   }
   ditherPlateFor(image) {
@@ -2060,9 +2429,10 @@ export class AsciiRenderer {
     if(sample.width!==w||sample.height!==h){sample.width=w;sample.height=h;}
     c.fillStyle='#050709';c.fillRect(0,0,w,h);this.imageBounds=this.imageCrop(c,image,w,h);
     const pixels=c.getImageData(0,0,w,h);
-    const inks=this.landscapeFilterActive && FILM_DITHER_INKS.get(this.scene.palette);
-    if(inks)ditherOpaqueFilm(pixels.data,w,h,inks,this.scene.preserveAccent);
-    else ditherPixels(pixels.data,w,h,pixels.data,this.scene.palette,this.scene.preserveAccent);
+    const palette=this.neutralPhoto?'grayscale':this.photoPalette;
+    const inks=this.landscapeFilterActive && FILM_DITHER_INKS.get(palette);
+    if(inks)ditherOpaqueFilm(pixels.data,w,h,inks,this.photoKeepsAccent);
+    else ditherPixels(pixels.data,w,h,pixels.data,palette,this.photoKeepsAccent);
     c.putImageData(pixels,0,0);
     // Desktop playback scales the quantized pixels with nearest-neighbor filtering.
     if(this.photoPlatesOnly)return sample;
@@ -2075,7 +2445,7 @@ export class AsciiRenderer {
     else if(this.scene.renderMode==='dither')plate=this.ditherPlateFor(image);
     else if(this.scene.renderMode==='creature')plate=this.creaturePlateFor(image);
     else plate=this.classicPlateFor(image);
-    if(image&&hasVegetationWind(this.scene)&&!this.landscapeFilterActive){
+    if(image&&hasPhotoNature(this.scene)&&!this.landscapeFilterActive){
       this.vegetationPlates.set(plate,new VegetationWind(this,image,plate));
     }
     return plate;
@@ -2123,7 +2493,7 @@ export class AsciiRenderer {
         for(let j=0;j<3;j++){
           const top=Math.round(y(shifted[j])*this.dpr)/this.dpr,bottom=Math.round(y(shifted[j+1])*this.dpr)/this.dpr;
           if(bottom<=top||top>=h||bottom<=0)continue;
-          c.fillStyle=this.scene.renderMode==='painted'?this.p[0]:'#050607';c.fillRect(left-w/2,top-h/2,right-left,bottom-top);
+          c.fillStyle=this.scene.renderMode==='painted'?this.p[0]:this.photoPaper;c.fillRect(left-w/2,top-h/2,right-left,bottom-top);
           c.drawImage(plate,left*plate.width/w,y(origin[j])*plate.height/h,(right-left)*plate.width/w,
             (y(origin[j+1])-y(origin[j]))*plate.height/h,left-w/2,top-h/2,right-left,bottom-top);
         }
@@ -2198,7 +2568,7 @@ export class AsciiRenderer {
         const top=Math.round(dest(row)*this.dpr)/this.dpr,bottom=Math.round(dest(row+1)*this.dpr)/this.dpr;
         if(bottom<=0||top>=h||bottom<=top)continue;
         const mask=influence*(row===0?.58:1);
-        c.globalAlpha=mask;c.fillStyle=this.scene.renderMode==='painted'?'#000':'#050607';
+        c.globalAlpha=mask;c.fillStyle=this.scene.renderMode==='painted'?'#000':this.photoPaper;
         c.fillRect(left-w/2,top-h/2,right-left,bottom-top);
         c.globalCompositeOperation='lighter';
         const draw=(cel,weight)=>{
@@ -2308,7 +2678,7 @@ export class AsciiRenderer {
     c.lineTo(w/2,foot);c.lineTo(w/2,h/2);c.lineTo(-w/2,h/2);c.closePath();c.clip();
     c.translate((b.x+b.width*pose.x)*w-w/2,(b.y+b.height*pose.y)*h-h/2);
     c.scale(b.width*w*pose.scale/1000,b.height*h*pose.scale/563);
-    const original=this.scene.palette==='original';
+    const original=this.photoPalette==='original';
     const paintKey=original?'original':String(this.scene.palette);
     if(this.courtyardPaint?.key!==paintKey){
       const dark=original?[39,43,32]:rgb(this.p[2]),light=original?[246,219,156]:rgb(this.p[4]);
@@ -2401,7 +2771,7 @@ export class AsciiRenderer {
   drawDelayLine(t) {
     const c=this.ctx,b=this.imageBounds,w=this.width,h=this.height;
     const artW=b.width*w,artH=b.height*h,pose=AsciiRenderer.delayLinePose(t);
-    const original=this.scene.palette==='original';
+    const original=this.photoPalette==='original';
     const ink=original?'#26ee4f':this.p[3],hot=original?'#c2ffa1':this.p[4];
     c.save();
     c.translate(b.x*w-w/2,b.y*h-h/2);
@@ -2468,7 +2838,7 @@ export class AsciiRenderer {
     c.rotate(outer);
     // Keep the original page wherever rotation has no source texels. Filling the
     // entire circle introduces triangular corners when the crop meets the screen.
-    c.fillStyle=this.scene.renderMode==='painted'?this.p[0]:'#050607';
+    c.fillStyle=this.scene.renderMode==='painted'?this.p[0]:this.photoPaper;
     c.fillRect(-centerX,-centerY,w,h);
     c.drawImage(plate,-centerX,-centerY,w,h);
     c.restore();
@@ -2520,7 +2890,7 @@ export class AsciiRenderer {
       source.drawImage(plate,(b.x+left*b.width)*plate.width,(b.y+top*b.height)*plate.height,
         span*b.width*plate.width,depth*b.height*plate.height,0,0,rw,rh);
       const pixels=source.getImageData(0,0,rw,rh),d=pixels.data;
-      const tone=this.scene.palette==='original'?[255,154,64]:rgb(this.p[4]);
+      const tone=this.photoPalette==='original'?[255,154,64]:rgb(this.p[4]);
       for(let y=0;y<rh;y++)for(let x=0;x<rw;x++){
         const i=4*(y*rw+x);
         const ink=Math.max(d[i],d[i+1],d[i+2])*(d[i+3]/255);
@@ -2586,7 +2956,7 @@ export class AsciiRenderer {
     c.translate(-.594*width,-.743*height);
     c.save();outline();c.clip();c.drawImage(plate,-b.x*w,-b.y*h,w,h);c.restore();
     const x=(.592+.003*sway)*width,y=.858*height,r=height*.068;
-    const ink=this.scene.palette==='original'?'255,153,35':rgb(this.p[4]).join(',');
+    const ink=this.photoPalette==='original'?'255,153,35':rgb(this.p[4]).join(',');
     c.translate(x,y);c.globalCompositeOperation='screen';
     const glow=c.createRadialGradient(0,0,0,0,0,r);
     glow.addColorStop(0,`rgba(${ink},${.24+.70*light})`);
@@ -2650,7 +3020,7 @@ export class AsciiRenderer {
       const glow=document.createElement('canvas');
       glow.width=glow.height=64;
       const layer=glow.getContext('2d');
-      const tint=this.scene.palette==='original'?'93,216,245':rgb(this.p[4]).join(',');
+      const tint=this.photoPalette==='original'?'93,216,245':rgb(this.p[4]).join(',');
       const edge=layer.createRadialGradient(32,32,0,32,32,32);
       edge.addColorStop(0,`rgba(${tint},1)`);
       edge.addColorStop(1,`rgba(${tint},0)`);
@@ -2731,7 +3101,7 @@ export class AsciiRenderer {
   drawSkyStair(t) {
     const pose=AsciiRenderer.skyStairPose(t);
     const c=this.ctx,b=this.imageBounds,w=this.width,h=this.height;
-    const [ink,coat,light,paper,fold]=this.scene.palette==='original'
+    const [ink,coat,light,paper,fold]=this.photoPalette==='original'
       ? ['#263749','#935742','#bf8060','#e7d8b1','#8499a4']
       : [this.p[1],this.p[2],this.p[3],this.p[4],this.p[3]];
     c.save();
@@ -2852,7 +3222,7 @@ export class AsciiRenderer {
     c.clip();
     const x=(.585+phase*.178)*width;
     const sheen=c.createLinearGradient(x-width*.024,height*.67,x+width*.024,height*.70);
-    const tint=this.scene.palette==='original'?'255,232,196':rgb(this.p[4]).join(',');
+    const tint=this.photoPalette==='original'?'255,232,196':rgb(this.p[4]).join(',');
     sheen.addColorStop(0,`rgba(${tint},0)`);
     sheen.addColorStop(.46,`rgba(${tint},${.23*Math.sin(phase*Math.PI)})`);
     sheen.addColorStop(.65,`rgba(${tint},${.1*Math.sin(phase*Math.PI)})`);
@@ -2874,7 +3244,7 @@ export class AsciiRenderer {
     const closeUp=this.scene.artMotion==='vinyl-collar';
     const folds=closeUp?VINYL_COLLAR_FOLDS:VINYL_FOLDS;
     const x=(closeUp ? .10+phase*1.04 : .23+phase*.79)*artWidth,radius=artWidth*.082;
-    const tint=this.scene.palette==='original'?'182,220,250':rgb(this.p[4]).join(',');
+    const tint=this.photoPalette==='original'?'182,220,250':rgb(this.p[4]).join(',');
     c.save();
     c.translate(b.x*w-w/2,b.y*h-h/2);
     c.globalCompositeOperation='screen';
@@ -3088,7 +3458,7 @@ export class AsciiRenderer {
     if(this.presentDesktopFilm(clip)){clip.hasPainted=true;return true;}
     this.removeDesktopFilm(clip);
     const c=this.ctx;
-    if(s.renderMode==='painted' && s.palette==='original'){
+    if(s.renderMode==='painted' && this.photoPalette==='original'){
       this.imageBounds=this.imageCrop(c,video,this.width,this.height);
     }else{
       // Reuse a bounded work surface for edited treatments. Keep native detail
@@ -3097,7 +3467,7 @@ export class AsciiRenderer {
       const cached=key===this.landscapeFrameKey && this.landscapeFiltered;
       if(cached && retainFrame && !this.landscapeSeeking && s.renderMode!=='painted' && s.atmosphere==='none')return true;
       // Glyph plates have transparent paper; clear the previous pose and atmosphere.
-      c.fillStyle=s.renderMode==='painted'?this.p[0]:'#050607';
+      c.fillStyle=s.renderMode==='painted'?this.p[0]:this.photoPaper;
       c.fillRect(0,0,this.width,this.height);
       if(!cached){
         this.landscapeFilterActive=true;
@@ -3115,13 +3485,20 @@ export class AsciiRenderer {
   }
   drawImageAnimation(t) {
     const c=this.ctx,w=this.width,h=this.height,s=this.scene;this.prepareImagePlates();
-    c.fillStyle=s.renderMode==='painted'?this.p[0]:'#050607';c.fillRect(0,0,w,h);if(!this.imagePlates.length)return;
-    if(hasVegetationWind(s)){
-      const plate=this.imagePlates[0];
+    c.fillStyle=s.renderMode==='painted'?this.p[0]:this.photoPaper;c.fillRect(0,0,w,h);if(!this.imagePlates.length)return;
+    if(hasPhotoNature(s)){
+      const plate=this.imagePlates[0],patch=this.vegetationPlates?.get(plate);
       if(!plate)return;
       c.save();c.imageSmoothingEnabled=s.renderMode!=='dither';c.drawImage(plate,0,0,w,h);
-      if(s.vegetationWind==='pointer')this.updateInputs(this.time);
-      this.vegetationPlates?.get(plate)?.draw(c,w,h,this.time,s.vegetationWind==='pointer'?this.pointer:null);
+      if(hasVegetationWind(s)&&patch?.bounds){
+        if(s.vegetationWind==='pointer')this.updateInputs(this.time);
+        this.windProjector??=new WindProjector();
+        patch.draw(c,w,h,this.time,s.vegetationWind==='pointer'?this.pointer:null,this.windProjector);
+      }
+      if(s.butterflyPass&&patch){
+        const flight=butterflyPose(this.time,patch.horizon);
+        if(flight)drawButterflyPrint(this,patch,flight);
+      }
       c.restore();
       if(s.renderMode==='painted')this.drawGrain(t);
       this.drawAtmosphere(t);
@@ -3230,7 +3607,7 @@ export class AsciiRenderer {
       const ctx=canvas.getContext('2d');
       patch=this.toriiWater={canvas,ctx,pixels:ctx.createImageData(rw,rh)};
     }
-    const data=patch.pixels.data,original=this.scene.palette==='original';
+    const data=patch.pixels.data,original=this.photoPalette==='original';
     const water=original?[159,172,165]:rgb(this.p[3]),flank=original?[168,134,96]:rgb(this.p[4]);
     for(let i=0;i<rw;i++){
       const x=(i+.5)/rw*8.4-7,back=-x;
@@ -3329,7 +3706,7 @@ export class AsciiRenderer {
   drawCreature(t) {
     const frame=Math.floor(t*8),c=this.ctx;
     if(!this.creatureReady||frame!==this.creatureFrame){this.creaturePlate=this.creaturePlateFor(null,t);this.creatureReady=true;this.creatureFrame=frame;}
-    c.fillStyle='#050607';c.fillRect(0,0,this.width,this.height);c.drawImage(this.creaturePlate,0,0,this.width,this.height);this.drawAtmosphere(t);
+    c.fillStyle=this.photoPaper;c.fillRect(0,0,this.width,this.height);c.drawImage(this.creaturePlate,0,0,this.width,this.height);this.drawAtmosphere(t);
   }
   palm(c,x,y,h,t) {
     const p=this.p;let lean=Math.sin(t*.3)*4;
@@ -3576,7 +3953,11 @@ export class AsciiRenderer {
   }
   isQuietArtworkFrame(t) {
     const s=this.scene;
-    if(hasVegetationWind(s)||s.atmosphere!=='none'||s.renderMode==='painted'&&s.grain>0)return false;
+    if(s.atmosphere!=='none'||s.renderMode==='painted'&&s.grain>0)return false;
+    if(hasPhotoNature(s)){
+      const patch=this.vegetationPlates?.get(this.imagePlates[0]);
+      return !!patch&&(!hasVegetationWind(s)||!patch.bounds)&&(!s.butterflyPass||!butterflyPose(this.time,patch.horizon));
+    }
     if(this.portraitRig && !s.artMotion && s.animation==='breathe') {
       return !portraitJoints(this.portraitRig,t).length &&
         (this.portraitRig===3 || portraitLids(this.portraitRig,t).every(lid=>lid===0));
@@ -3613,7 +3994,7 @@ export class AsciiRenderer {
       if(this.managedPhotoBitmaps&&this.imageSources.length&&!this.imageLoading&&!this.photoLeases?.length)this.loadPhotos();
       this.render(this.time);return;
     }
-    this.clearAudio();
+    this.clearAudio();this.windProjector?.dispose();this.windProjector=null;
     for(const canvas of [this.canvas,this.base,this.source,this.creatureSample,this.creaturePlate,this.portraitSurface,...this.imagePlates]){
       if(canvas)canvas.width=canvas.height=1;
     }
@@ -3666,7 +4047,7 @@ export class AsciiRenderer {
     for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
       let idx=((y*3+1)*this.source.width+x*3+1)*4;let r=data[idx],g=data[idx+1],b=data[idx+2];
       let lum=(r*.299+g*.587+b*.114)/255;
-      if(photo&&this.scene.palette!=='original'&&!(this.scene.preserveAccent&&warmAccent(r,g,b))){
+      if(photo&&this.photoPalette!=='original'&&!(this.photoKeepsAccent&&warmAccent(r,g,b))){
         const hex=this.p[4];const lo=this.p[2];const f=clamp(lum*1.4,0,1);r=parseInt(lo.slice(1,3),16)*(1-f)+parseInt(hex.slice(1,3),16)*f;g=parseInt(lo.slice(3,5),16)*(1-f)+parseInt(hex.slice(3,5),16)*f;b=parseInt(lo.slice(5,7),16)*(1-f)+parseInt(hex.slice(5,7),16)*f;
       }
       const v=clamp(Math.pow(lum,.7),0,1);let n=Math.floor(v*(ramp.length-1));
@@ -3683,7 +4064,7 @@ export class AsciiRenderer {
     const windActive=hasVegetationWind(this.scene)&&(!windPlate||!!windPlate.bounds);
     const animating=this.running&&!this.dead&&!this.suspended&&!this.occluded&&!document.hidden
       &&!(this.photoPlatesOnly&&this.imageLoading)
-      &&(windActive||(this.scene.animation!=='still'&&this.scene.speed!==0));
+      &&(windActive||this.scene.butterflyPass===true||(this.scene.animation!=='still'&&this.scene.speed!==0));
     this.updateLandscapeOwner(isFilmLandscape(this.scene) && (animating ||
       this.landscapeSeeking && !this.suspended && !this.occluded && !document.hidden && !this.dead));
     if(!animating){
@@ -3728,5 +4109,5 @@ export class AsciiRenderer {
     if(wasSeeking && this.landscape)this.resumeLandscape(this.landscape);
   }
   stop(){this.running=false;this.syncFrameLoop();this.clearPointer();this.clearAudio();if(this.wave)this.wave.queue.length=0;}
-  dispose(){this.removeDesktopFilm(this.landscape,false);this.landscapeSeeking=false;this.stop();this.updateLandscapeOwner(false);this.releaseLandscape();if(this.managedPhotoBitmaps)this.setSuspended(true);this.dead=true;this.loadToken++;this.imagePlates=[];this.portraitSurface=null;this.atlasOverlay=null;this.reefGlow=null;this.reefPatch=null;this.toriiWater=null;this.beaconBounce=null;this.delayBeam=null;this.releasePhotos();this.creatureHistory=null;this.wave=null;this.sculpture=null;for(const [type,listener] of this.inputListeners||[])this.canvas.removeEventListener(type,listener);this.inputListeners=[];this.observer?.disconnect();document.removeEventListener('visibilitychange',this.onVisibilityChange);this.releaseFieldEngine();}
+  dispose(){this.windProjector?.dispose();this.windProjector=null;this.removeDesktopFilm(this.landscape,false);this.landscapeSeeking=false;this.stop();this.updateLandscapeOwner(false);this.releaseLandscape();if(this.managedPhotoBitmaps)this.setSuspended(true);this.dead=true;this.loadToken++;this.imagePlates=[];this.portraitSurface=null;this.atlasOverlay=null;this.reefGlow=null;this.reefPatch=null;this.toriiWater=null;this.beaconBounce=null;this.delayBeam=null;this.releasePhotos();this.creatureHistory=null;this.wave=null;this.sculpture=null;for(const [type,listener] of this.inputListeners||[])this.canvas.removeEventListener(type,listener);this.inputListeners=[];this.observer?.disconnect();document.removeEventListener('visibilitychange',this.onVisibilityChange);this.releaseFieldEngine();}
 }

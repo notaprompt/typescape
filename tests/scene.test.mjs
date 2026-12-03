@@ -29,7 +29,9 @@ test('Creature scenes retain their mode and denser budget through portable JSON'
  assert.equal(scene.renderMode,'creature');assert.equal(scene.density,220);
  assert.equal(validateScene({...photo,density:Infinity}).density,180);
  assert.equal(validateScene({...photo,density:1e9}).density,320);
- assert.equal(validateScene({...photo,renderMode:'ascii'}).density,140);
+ assert.equal(validateScene({...photo,renderMode:'ascii'}).density,220);
+ assert.equal(validateScene({...photo,renderMode:'ascii',density:999}).density,240);
+ assert.equal(validateScene({...photo,renderMode:'painted',density:999}).density,140);
  assert.equal(validateScene({...DEFAULT_SCENE,renderMode:'creature'}).renderMode,'creature');
  assert.equal(validateScene({...photo,renderMode:'unknown'}).renderMode,'ascii');
 });
@@ -226,7 +228,7 @@ test('fixed photo treatments have distinct visible detail at both budget limits'
  const photo={data:'data:image/png;base64,YQ==',name:'Reference'};
  for(const mode of ['dither','ascii','creature']) for(const detail of [40,320]){
   const variants=localPhotoScenes(`mono ${mode} still detail ${detail}`,photo);
-  assert.equal(variants[0].density,Math.min(detail,mode==='ascii'?140:320));
+  assert.equal(variants[0].density,Math.min(detail,mode==='ascii'?240:320));
   assert.equal(new Set(variants.map(scene=>scene.density)).size,3);
   assert.ok(variants.every(scene=>scene.palette==='mono'&&scene.animation==='still'&&scene.renderMode===mode));
  }

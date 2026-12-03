@@ -66,6 +66,7 @@
           <div id="renderControl" class="field"><label for="renderMode">Render</label><select id="renderMode"><option value="creature">Creature</option><option value="painted">Painted</option><option value="ascii" selected>ASCII</option><option value="dither">Dither</option></select></div>
           <div id="charsetControl" class="field"><label for="charset">Characters</label><select id="charset"><option value="mixed">Mixed</option><option value="braille">Braille</option><option value="dots">Dots</option></select></div>
           <div id="vegetationWindControl" class="field" hidden><label for="vegetationWind">Grass wind</label><select id="vegetationWind" title="Sway the green areas of the source photo"><option value="off">Off</option><option value="ambient">Breeze</option><option value="pointer">Cursor gusts</option></select></div>
+          <label id="butterflyControl" class="switch-row" for="butterflyPass" hidden><span>Occasional butterfly</span><input id="butterflyPass" type="checkbox" role="switch"><span class="toggle" aria-hidden="true"></span></label>
           <fieldset class="photo-framing" id="photoFraming" hidden>
             <legend>Framing</legend>
             <div class="field"><label for="frameZoom">Zoom <output id="frameZoomOut" for="frameZoom">1×</output></label><input id="frameZoom" type="range" min="1" max="2.5" step="0.05" value="1"></div>
@@ -80,6 +81,7 @@
             <button type="button" data-palette="ice" aria-label="Ice palette" class="palette" style="--swatch:linear-gradient(135deg,#c4d6df 48%,#74889c 50%)"></button>
             <button type="button" data-palette="mono" aria-label="Mono palette" class="palette" style="--swatch:linear-gradient(135deg,#d0d0ca 48%,#717772 50%)"></button>
           </div></fieldset>
+          <label id="monochromeControl" class="switch-row" for="blackAndWhite" hidden><span>Black &amp; white</span><input id="blackAndWhite" type="checkbox" role="switch"><span class="toggle" aria-hidden="true"></span></label>
           <div id="densityControl" class="field"><label for="density">Detail <output id="densityOut" for="density">100</output></label><input id="density" type="range" min="40" max="140" value="100"></div>
           <div id="grainControl" class="field" hidden><label for="grain">Grain <output id="grainOut" for="grain">30%</output></label><input id="grain" type="range" min="0" max="1" step="0.05" value="0.3"></div>
           <div id="animationControl" class="field"><label for="animation">Motion</label><select id="animation"><option value="still">Still</option><option value="drift">Drift</option><option value="breathe">Breathe</option><option value="growl">Growl</option><option value="wingbeat" hidden>Wingbeat</option></select></div>

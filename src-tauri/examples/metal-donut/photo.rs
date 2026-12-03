@@ -103,6 +103,17 @@ pub unsafe extern "C" fn typescape_photo_dither(
     let rgba = unsafe { std::slice::from_raw_parts(rgba, width * height * 4) };
     let indices = unsafe { std::slice::from_raw_parts_mut(indices, width * height) };
     let palette = unsafe { &mut *palette };
+    if original && !accent {
+        // Use one byte per cell for a six-level RGB cube. The shader decodes
+        // the three channel indices directly instead of indexing a four-ink palette.
+        for (offset, (pixel, index)) in rgba.chunks_exact(4).zip(indices).enumerate() {
+            let bayer = BAYER[((offset / width) & 3) * 4 + ((offset % width) & 3)];
+            let level = |channel: u8| channel / 51
+                + u8::from(u32::from(channel % 51) * 32 > (2 * bayer + 1) * 51);
+            *index = level(pixel[0]) * 36 + level(pixel[1]) * 6 + level(pixel[2]);
+        }
+        return true;
+    }
     let colors = if original {
         photo_palette(rgba)
     } else {
@@ -131,6 +142,30 @@ mod tests {
     fn original_color_bands_ignore_warm_accents() {
         let pixels = [[10, 20, 30, 255], [150, 15, 5, 255], [100, 150, 200, 255]].concat();
         assert_eq!(photo_palette(&pixels), [[10, 20, 30], [85; 3], [100, 150, 200], [255; 3]]);
+    }
+
+    #[test]
+    fn original_print_packs_local_rgb_with_one_byte_per_cell() {
+        for color in [[208, 139, 82], [70, 211, 73], [72, 133, 232]] {
+            let [r, g, b] = color;
+            let pixels = [r, g, b, 255].repeat(16);
+            let mut indices = [0; 16];
+            let mut palette = [0; 15];
+            // All three arrays match the 4 × 4 ABI contract and are disjoint.
+            assert!(unsafe { typescape_photo_dither(pixels.as_ptr(), indices.as_mut_ptr(),
+                4, 4, &mut palette, true, false) });
+            let mut sums = [0i32; 3];
+            for code in indices {
+                assert!(code < 216);
+                let levels = [code / 36, (code / 6) % 6, code % 6];
+                for (sum, level) in sums.iter_mut().zip(levels) {
+                    *sum += i32::from(level) * 51;
+                }
+            }
+            for (sum, source) in sums.into_iter().zip(color) {
+                assert!((sum - i32::from(source) * 16).abs() <= 25);
+            }
+        }
     }
 
     #[test]

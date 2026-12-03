@@ -61,6 +61,27 @@ test('original palette learns the image hues while keeping dark-to-light order',
   assert.doesNotThrow(()=>ditherPixels(pixels,4,1,new Uint8ClampedArray(16),'original'));
 });
 
+test('original print preserves the local color of adjacent equally bright subjects',()=>{
+  const tiles=[[208,139,82],[70,211,73],[72,133,232]];
+  const width=tiles.length*4, pixels=new Uint8ClampedArray(width*4*4);
+  for(let y=0;y<4;y++)for(let x=0;x<width;x++){
+    pixels.set([...tiles[Math.floor(x/4)],173],(y*width+x)*4);
+  }
+  ditherPixels(pixels,width,4,pixels,'original',false);
+  for(const [tile,color] of tiles.entries()) {
+    const sums=[0,0,0];
+    for(let y=0;y<4;y++)for(let x=0;x<4;x++){
+      const i=(y*width+tile*4+x)*4;
+      for(let c=0;c<3;c++){
+        assert.equal(pixels[i+c]%51,0);
+        sums[c]+=pixels[i+c];
+      }
+      assert.equal(pixels[i+3],173);
+    }
+    sums.forEach((sum,c)=>assert.ok(Math.abs(sum/16-color[c])<=51/32));
+  }
+});
+
 test('dither rejects oversized work and mismatched buffers before writing',()=>{
   const output=new Uint8ClampedArray(16).fill(77);
   assert.throws(()=>ditherPixels(new Uint8ClampedArray(16),1025,1024,output),{name:'RangeError'});

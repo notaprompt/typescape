@@ -409,6 +409,11 @@ float4 wolf_sample(float2 uv,constant float4 *wolf) {
     return float4(uv.y,uv.y,0,0);
 }
 
+float4 photo_ink(uint index, constant float4 *inks, bool sourceRGB) {
+    if (sourceRGB) return float4(float3(index / 36, (index / 6) % 6, index % 6) / 5.0, 1.0);
+    return inks[index];
+}
+
 fragment float4 wallpaper_photo(WallpaperVertex in [[stage_in]],
                                texture2d<uint, access::read> indices [[texture(0)]],
                                texture2d<uint, access::read> nextIndices [[texture(2)]],
@@ -424,25 +429,26 @@ fragment float4 wallpaper_photo(WallpaperVertex in [[stage_in]],
     uv = atlas_outer(uv, spiral);
     float2 grid = float2(indices.get_width(), indices.get_height());
     uint2 cell = uint2(clamp(uv * grid, float2(0.0), grid - 0.0001));
+    bool sourceRGB = u.appearance.z > 0.5;
     if(wolf[0].z>0. && wolf[1].x>=0.) {
         float4 sample=wolf_sample(uv,wolf);
         uint2 a=uint2(clamp(float2(uv.x,sample.x)*grid,0.,grid-.0001));
         uint2 b=uint2(clamp(float2(uv.x,sample.y)*grid,0.,grid-.0001));
-        return mix(u.restColors[restIndices.read(cell).r],mix(u.colors[indices.read(a).r],u.nextColors[nextIndices.read(b).r],sample.w),sample.z);
+        return mix(photo_ink(restIndices.read(cell).r, u.restColors, sourceRGB),mix(photo_ink(indices.read(a).r, u.colors, sourceRGB),photo_ink(nextIndices.read(b).r, u.nextColors, sourceRGB),sample.w),sample.z);
     }
-    float4 color = u.colors[indices.read(cell).r];
-    if (u.appearance.y > 0.0) color = mix(color, u.nextColors[nextIndices.read(cell).r], u.appearance.y);
+    float4 color = photo_ink(indices.read(cell).r, u.colors, sourceRGB);
+    if (u.appearance.y > 0.0) color = mix(color, photo_ink(nextIndices.read(cell).r, u.nextColors, sourceRGB), u.appearance.y);
     float3 atlas = atlas_sample(in.uv, spiral);
     if (atlas.z > 0) {
         uint2 rotated = uint2(min(atlas.xy * grid, grid - 0.0001));
-        color = mix(color, u.colors[indices.read(rotated).r], atlas.z);
+        color = mix(color, photo_ink(indices.read(rotated).r, u.colors, sourceRGB), atlas.z);
     }
     return color;
 }
 
 struct PhotoGlyphUniforms {
     float4 motion;
-    float4 appearance; // bend strips, expression mix
+    float4 appearance; // bend strips, expression mix, neutral paper
 };
 
 float2 photo_glyph_position(float2 uv, constant PhotoGlyphUniforms &u, float2 grid, constant float4 *wing) {
@@ -451,9 +457,9 @@ float2 photo_glyph_position(float2 uv, constant PhotoGlyphUniforms &u, float2 gr
     return clamp(photo_wings(uv, wing) * grid, float2(0.0), grid - 0.0001);
 }
 
-float3 photo_glyph_color(float2 cell, texture2d<float, access::read> cells, texture2d<float> atlas) {
+float3 photo_glyph_color(float2 cell, texture2d<float, access::read> cells, texture2d<float> atlas, constant PhotoGlyphUniforms &u) {
     constexpr sampler glyphSampler(coord::normalized, address::clamp_to_edge, filter::linear);
-    constexpr float3 paper = float3(5.0, 6.0, 7.0) / 255.0;
+    float3 paper = (u.appearance.z > 0.5 ? float3(6.0) : float3(5.0, 6.0, 7.0)) / 255.0;
     float4 ink = cells.read(uint2(cell));
     uint code = uint(round(ink.a * 255.0));
     if (code < 32) return paper;
@@ -461,7 +467,7 @@ float3 photo_glyph_color(float2 cell, texture2d<float, access::read> cells, text
     float2 atlasCell = float2(index % 16, index / 16);
     float2 inset = (0.5 + fract(cell) * float2(31.0, 47.0)) / float2(32.0, 48.0);
     float coverage = atlas.sample(glyphSampler, (atlasCell + inset) / float2(16.0, 6.0)).r;
-    return mix(paper, ink.rgb, coverage);
+    return mix(mix(paper, ink.rgb, u.appearance.w), ink.rgb, coverage);
 }
 
 fragment float4 wallpaper_photo_glyph(WallpaperVertex in [[stage_in]],
@@ -478,16 +484,16 @@ fragment float4 wallpaper_photo_glyph(WallpaperVertex in [[stage_in]],
     if(wolf[0].z>0. && wolf[1].x>=0.) {
         float2 grid=float2(cells.get_width(),cells.get_height()); float4 sample=wolf_sample(bodyUV,wolf);
         float2 a=clamp(float2(bodyUV.x,sample.x)*grid,0.,grid-.0001), b=clamp(float2(bodyUV.x,sample.y)*grid,0.,grid-.0001);
-        return float4(mix(photo_glyph_color(cell,restCells,atlas),mix(photo_glyph_color(a,cells,atlas),photo_glyph_color(b,nextCells,atlas),sample.w),sample.z),1.);
+        return float4(mix(photo_glyph_color(cell,restCells,atlas, u),mix(photo_glyph_color(a,cells,atlas, u),photo_glyph_color(b,nextCells,atlas, u),sample.w),sample.z),1.);
     }
-    float3 color = photo_glyph_color(cell, cells, atlas);
-    if (u.appearance.y > 0.0) color = mix(color, photo_glyph_color(cell, nextCells, atlas), u.appearance.y);
+    float3 color = photo_glyph_color(cell, cells, atlas, u);
+    if (u.appearance.y > 0.0) color = mix(color, photo_glyph_color(cell, nextCells, atlas, u), u.appearance.y);
     return float4(color, 1.0);
 }
 
-float3 photo_braille_color(float2 cell, float antialias, texture2d<float, access::read> cells) {
+float3 photo_braille_color(float2 cell, float antialias, texture2d<float, access::read> cells, bool neutral) {
     constexpr uint bits[8] = {1, 8, 2, 16, 4, 32, 64, 128};
-    constexpr float3 paper = float3(5.0, 6.0, 7.0) / 255.0;
+    float3 paper = (neutral ? float3(6.0) : float3(5.0, 6.0, 7.0)) / 255.0;
     float4 ink = cells.read(uint2(cell));
     uint mask = uint(round(ink.a * 255.0));
     float2 local = fract(cell);
@@ -514,10 +520,10 @@ fragment float4 wallpaper_photo_braille(WallpaperVertex in [[stage_in]],
     if(wolf[0].z>0. && wolf[1].x>=0.) {
         float4 sample=wolf_sample(bodyUV,wolf);
         float2 a=clamp(float2(bodyUV.x,sample.x)*grid,0.,grid-.0001), b=clamp(float2(bodyUV.x,sample.y)*grid,0.,grid-.0001);
-        return float4(mix(photo_braille_color(cell,antialias,restCells),mix(photo_braille_color(a,antialias,cells),photo_braille_color(b,antialias,nextCells),sample.w),sample.z),1.);
+        return float4(mix(photo_braille_color(cell,antialias,restCells, u.appearance.z > 0.5),mix(photo_braille_color(a,antialias,cells, u.appearance.z > 0.5),photo_braille_color(b,antialias,nextCells, u.appearance.z > 0.5),sample.w),sample.z),1.);
     }
-    float3 color = photo_braille_color(cell, antialias, cells);
-    if (u.appearance.y > 0.0) color = mix(color, photo_braille_color(cell, antialias, nextCells), u.appearance.y);
+    float3 color = photo_braille_color(cell, antialias, cells, u.appearance.z > 0.5);
+    if (u.appearance.y > 0.0) color = mix(color, photo_braille_color(cell, antialias, nextCells, u.appearance.z > 0.5), u.appearance.y);
     return float4(color, 1.0);
 }
 

@@ -46,6 +46,11 @@ export function sameScene(left, right) {
   ));
 }
 
+export function densityLimit(kind, renderMode) {
+  if (kind === 'field' || renderMode === 'creature' || renderMode === 'dither') return 320;
+  return kind === 'image' && renderMode === 'ascii' ? 240 : 140;
+}
+
 export function validateScene(value, { allowImage = true } = {}) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('This file does not contain a scene.');
   if (!KINDS.includes(value.kind)) throw Error('Unsupported scene type. Choose a Typescape scene file.');
@@ -70,6 +75,7 @@ export function validateScene(value, { allowImage = true } = {}) {
   const canDither = value.kind === 'image' || value.kind === 'field' && SCULPTURE_STYLES.includes(fieldStyle);
   const renderMode = value.renderMode === 'dither' && canDither ? 'dither' : value.renderMode === 'creature' && value.kind !== 'field' ? 'creature'
     : value.kind === 'image' && value.renderMode === 'painted' ? 'painted' : 'ascii';
+  const detailMax = densityLimit(value.kind, renderMode);
   const wingRig = image && value.wingRig === 'luna' ? value.wingRig : undefined;
   const artMotion = image && ['hollow-current', 'last-service', 'argent-reach', 'herbarium', 'delay-line', 'courtyard-cat', 'atlas-spiral', 'torii-flurry', 'lantern-light', 'reef-pulse', 'sky-stair', 'card-glint', 'vinyl-reflection', 'vinyl-collar'].includes(value.artMotion)
     ? value.artMotion : undefined;
@@ -91,7 +97,7 @@ export function validateScene(value, { allowImage = true } = {}) {
       ? value.eyePoints.slice(0, 12).filter(p => Array.isArray(p) && p.length === 2 && p.every(n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1)).map(p => [...p]) : [],
     kind: value.kind,
     palette: PALETTES.includes(value.palette) ? value.palette : 'miami',
-    density: number(value.density, renderMode === 'creature' || renderMode === 'dither' || value.kind === 'field' ? 180 : 100, 40, renderMode === 'creature' || renderMode === 'dither' || value.kind === 'field' ? 320 : 140),
+    density: number(value.density, detailMax === 320 ? 180 : detailMax === 240 ? 120 : 100, 40, detailMax),
     speed: number(value.speed, .6, 0, 2),
     glow: number(value.glow, .35, 0, 1),
     seed: Math.floor(number(value.seed, 17, 0, 999999)),
@@ -99,10 +105,12 @@ export function validateScene(value, { allowImage = true } = {}) {
     title: typeof value.title === 'string' ? value.title.trim().slice(0, 70) || 'Untitled world' : 'Untitled world',
     ...(creatorCredit ? { creatorCredit } : {}),
     ...(image ? { image } : {}),
+    ...(image && value.blackAndWhite === true ? {blackAndWhite:true} : {}),
     ...(wingRig ? { wingRig } : {}),
     ...(artMotion ? { artMotion } : {}),
     ...(image && !artMotion && !wingRig && !frames.length && ['ambient','pointer'].includes(value.vegetationWind)
       ? {vegetationWind:value.vegetationWind} : {}),
+    ...(image && !artMotion && !wingRig && !frames.length && value.butterflyPass === true ? {butterflyPass:true} : {}),
     ...(framing.some((part, i) => part !== CENTERED_FRAMING[i]) ? { framing } : {}),
   };
 }
@@ -155,6 +163,51 @@ function grassCursorClause(clause) {
  return /\b(?:mouse|cursor|pointer)\b/.test(clause)
   && /^(?:(?:also|let|make|with|add|enable)\s+)*(?:(?:it|them)\s+)?(?:react\w*|respond\w*|(?:cursor|mouse|pointer)[- ]gusts?)\b/.test(clause.trim());
 }
+function requestedButterfly(text) {
+ if (!/\bbutterfl(?:y|ies)\b/.test(text)) return undefined;
+ if (/\b(?:no|without|remove|disable|exclude|omit)\s+(?:(?:the|a|any|small|occasional)\s+)*butterfl(?:y|ies)\b|\bbutterfly (?:pass )?off\b/.test(text)) return false;
+ if (/\bbutterfl(?:y|ies)\s+(?:(?:occasionally|sometimes|gently|slowly|that|to|should|can)\s+)*(?:pass\w*|fl(?:y|ies|ying)|flutter\w*|drift\w*|cross\w*|appear\w*)\b|\b(?:add|include|occasional)\s+(?:(?:a|an|small|occasional|single)\s+)*butterfly\b/.test(text)) return true;
+}
+function photoColorDirection(text) {
+ const monochrome = /\b(?:black[- ](?:and|&)[- ]white|monochrome|gr[ae]yscale)\b|\b(?:remove|strip|drop)\s+(?:all\s+)?(?:original\s+)?colou?rs?\b/.test(text);
+ const original = /\b(?:keep|use|match|retain|preserve|restore)\s+(?:(?:the|its|original|source|natural|photo.s)\s+)*colou?rs?\b|\b(?:original|source|natural) colou?rs?\b/.test(text) && !monochrome;
+ const noOriginal = /\b(?:remove|drop|strip|without|no)\s+(?:(?:all|any|the|boosted|synthetic|original|warm|orange|ginger|source)\s+)*(?:colou?rs?|accents?|ginger|orange)\b/.test(text);
+ const keepAccent = /\b(?:keep|preserve|retain)\s+(?:(?:the|its|original|warm|orange|ginger|source|fur)\s+)*(?:accents?|orange|ginger|colou?r)\b/.test(text);
+ const named = text.match(/\b(original|mono|ice|mint|amber|miami)\s+(?:palette|prints?|versions?|looks?|formats?|treatments?)\b/)?.[1];
+ const palette = original ? 'original' : named;
+ const restoreColor = /\b(?:disable|turn off|remove|without|no) (?:the )?(?:black[- ](?:and|&)[- ]white|monochrome|gr[ae]yscale)\b/.test(text);
+ const blackAndWhite = restoreColor || original ? false : monochrome ? true : undefined;
+ return {palette, blackAndWhite, preserveAccent:keepAccent ? true : noOriginal ? false : undefined};
+}
+function asciiPhotoRange(text) {
+ if (/\b(?:low detail|coarse|chunky|large (?:characters|glyphs))\b/.test(text)) return [40,80];
+ const detailed = /\b(?:high detail|detailed|intricate|fine (?:detail|ascii))\b/.test(text);
+ return [detailed ? 220 : 120,240];
+}
+function photoPrintDensity(text, mode, modelDetail, fine) {
+ const explicit = text.match(/\b(?:detail|density)\s*(?:of|=|:)?\s*(\d+)/);
+ if (explicit) return Number(explicit[1]);
+ if (mode === 'dither' && fine) return Math.max(220,number(modelDetail,220,40,320));
+ if (mode === 'ascii') {
+  const [min,max] = asciiPhotoRange(text);
+  return number(modelDetail,min,min,max);
+ }
+ return modelDetail;
+}
+function orderedPhotoPrints(text) {
+ const prints = [];
+ const pattern = /\b(?:(original|mono|ice|mint|amber|miami)\s+)?(?:(fine|soft)\s+)?(ascii|dither(?:ed)?|braille|painted|creature|halftone dots|dots|stippl(?:e|ed|ing))\b/g;
+ for (const match of text.matchAll(pattern)) {
+  const [,palette,quality,name] = match;
+  const clause = text.slice(0,match.index);
+  if (/\b(?:no|without|avoid|not)\s+(?:(?:the|any|an?)\s+)?$/.test(clause)) continue;
+  const process = name.startsWith('stippl') || name === 'halftone dots' ? 'dots' : name.replace('dithered','dither');
+  if (prints.some(look=>look.process===process)) continue;
+  const trailing = text.slice(match.index+match[0].length).match(/^\s+(original|mono|ice|mint|amber|miami)\b/);
+  prints.push({process,palette:palette??trailing?.[1],fine:quality==='fine'});
+ }
+ return prints;
+}
 // A subject in a photograph can itself be a mouse, a speaker or a band.
 // Look for directions addressed to the renderer before treating these as inputs.
 function photoMotionRequest(prompt, recipe) {
@@ -162,7 +215,7 @@ function photoMotionRequest(prompt, recipe) {
  const parts = photoClauses(direction);
  const evidence = typeof recipe?.vegetationWindQuote === 'string' ? recipe.vegetationWindQuote.trim().toLowerCase() : '';
  const vegetationWind = requestedGrassWind(parts) ?? (evidence && direction.includes(evidence) ? grassWindDirection(evidence) : undefined);
- const clauses = parts.filter(clause => !grassWindDirection(clause) && !(vegetationWind && grassCursorClause(clause)));
+ const clauses = parts.filter(clause => !grassWindDirection(clause) && requestedButterfly(clause) === undefined && !(vegetationWind && grassCursorClause(clause)));
  const mentionsInput = /\b(?:mouse|pointer|cursor|music|audio|sound|beat)s?\b/;
  const response = /\b(?:react\w*|respond\w*|follow\w*|track\w*|chase\w*|sync\w*|puls\w*|interactive|interaction|input|mode|control\w*)\b/;
  const subjectCommand = /\b(?:animate|move)\s+(?:only|just)\s+(?!(?:(?:the|this|my|entire|whole|full)\s+)*(?:image|photo(?:graph)?|picture|frame|camera|print|wallpaper|scene)\b)|\b(?:make|let|have)\s+[^,;.!?]{1,65}?\s(?:flap|blink|wag|nod|walk|run|swim|fly|dance|wave|turn its head|open its|close its)\b/;
@@ -206,16 +259,24 @@ export function parseAiPhotoPlan(text, photo, sourceScene, prompt = '') {
  const authoredMotion = source?.artMotion || source?.wingRig || source?.frames?.length === 2;
  const motion = photoMotionRequest(prompt, data);
  const shared = sharedPhotoPrint(prompt);
+ const direction = prompt.toLowerCase();
+ const prints = orderedPhotoPrints(direction);
+ const colors = photoColorDirection(direction);
+ const butterflyPass = requestedButterfly(direction) ?? source?.butterflyPass;
  const vegetationWind = motion.vegetationWind ?? source?.vegetationWind;
- const lockCamera = motion.locked || (vegetationWind && vegetationWind !== 'off')
+ const lockCamera = motion.locked || butterflyPass || (vegetationWind && vegetationWind !== 'off')
   || ((motion.subject || motion.interaction) && !['drift','breathe'].includes(motion.camera));
  const requestedAtmosphere = motion.noParticles ? 'none' : lockCamera ? promptSettings(prompt).atmosphere ?? 'none' : undefined;
  const directions = [];
  if (motion.subject) directions.push(authoredMotion ? 'These looks preserve the source’s existing subject motion.' : 'Subject animation needs two more poses in Edit source → Expression photos.');
  if (motion.interaction) directions.push('For interaction, open Library → Ripple and choose Pointer or Music.');
  const motionNotice = directions.length ? `Photo looks applied. ${directions.join(' ')}` : '';
- const scenes = aiRecipeList(data,'treatments').map(treatment => {
-  const process = shared.process ?? treatment?.printProcess;
+ const scenes = aiRecipeList(data,'treatments').map((treatment,index) => {
+  const returned = treatment?.printProcess ?? treatment?.renderMode;
+  if (!['ascii','dither','painted','braille','dots','creature'].includes(returned)) throw Error('The model returned an unsupported photo treatment.');
+  const wanted = prints.length > 1 ? prints[index] : prints[0];
+  const named = prints.length > 1 || wanted?.process === 'dots';
+  const process = (named ? wanted?.process : shared.process) ?? treatment?.printProcess;
   const dotPrint = process === 'braille' || process === 'dots';
   const renderMode = dotPrint ? 'creature' : process ?? treatment?.renderMode;
   if (!['painted','ascii','dither','creature'].includes(renderMode)) {
@@ -224,11 +285,14 @@ export function parseAiPhotoPlan(text, photo, sourceScene, prompt = '') {
   // Earlier recipe responses carry the renderer's mode and character set separately.
   const charset = dotPrint ? process : process === undefined ? treatment.charset : 'mixed';
   const {title, palette, density, animation, speed, glow, grain, atmosphere} = treatment;
-  return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title:motionNotice ? photo.name || 'Photo' : title, renderMode, palette:shared.palette ?? palette, density, charset,
-   artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing, vegetationWind,
+  const label = prints.length > 1 ? photoTitle(photo.name,photoTreatmentName(renderMode,charset)) : motionNotice ? photo.name || 'Photo' : title;
+  return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title:label, renderMode,
+   palette:wanted?.palette ?? colors.palette ?? shared.palette ?? (colors.blackAndWhite ? source?.palette ?? 'original' : palette),
+   blackAndWhite:colors.blackAndWhite??source?.blackAndWhite, density:photoPrintDensity(direction,renderMode,density,wanted?.fine), charset,
+   artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing, vegetationWind, butterflyPass,
    animation:authoredMotion ? source.animation : lockCamera ? 'still' : motion.camera ?? animation,
    speed:authoredMotion ? source.speed : lockCamera ? 0 : speed,
-   glow, grain, atmosphere:requestedAtmosphere ?? atmosphere, subject:'none', interaction:source?.interaction ?? 'ambient', preserveAccent:source?.preserveAccent ?? true});
+   glow, grain, atmosphere:requestedAtmosphere ?? atmosphere, subject:'none', interaction:source?.interaction ?? 'ambient', preserveAccent:colors.preserveAccent ?? source?.preserveAccent ?? true});
  });
  const names = scenes.map(scene => scene.title.toLowerCase());
  const reserved = new Set(names);
@@ -279,6 +343,8 @@ export function promptSettings(prompt, base = DEFAULT_SCENE) {
  const settings = {};
  const wind = requestedGrassWind(photoClauses(p));
  if (wind) settings.vegetationWind = wind;
+ const butterfly = requestedButterfly(p);
+ if (butterfly !== undefined) settings.butterflyPass = butterfly;
  if (/amber|gold|orange|warm|sepia/.test(p)) settings.palette='amber';
  if (/miami|neon|pink|purple|violet/.test(p)) settings.palette='miami';
  if (/blue|\bice|cold|silver/.test(p)) settings.palette='ice';
@@ -466,7 +532,15 @@ export function editLocalScene(prompt,previousPrompt,scene){
 }
 
 export function editPhotoScene(prompt,previousPrompt,photo,scene){
- const edits=changedPromptSettings(prompt,previousPrompt,scene,value=>promptSettings(value,scene));
+ const edits=changedPromptSettings(prompt,previousPrompt,scene,value=>{
+  const settings=promptSettings(value,scene);
+  const text=value.toLowerCase(),colors=photoColorDirection(text),looks=orderedPhotoPrints(text);
+  if(colors.palette)settings.palette=colors.palette;
+  if(colors.preserveAccent!==undefined)settings.preserveAccent=colors.preserveAccent;
+  if(colors.blackAndWhite!==undefined)settings.blackAndWhite=colors.blackAndWhite;
+  if(looks.length===1&&looks[0].process==='dots')Object.assign(settings,{renderMode:'creature',charset:'dots'});
+  return settings;
+ });
  const sameSource=scene.image===photo.data;
  const frames=photo.frames?.filter(Boolean)??(sameSource?scene.frames:[])??[];
  const startingSequence=frames.length===2&&(!sameSource||scene.frames?.length!==2);
@@ -480,6 +554,7 @@ export function editPhotoScene(prompt,previousPrompt,photo,scene){
   wingRig:sameSource?scene.wingRig:undefined,
   artMotion:sameSource?scene.artMotion:undefined,
   vegetationWind:edits.vegetationWind??(sameSource?scene.vegetationWind:undefined),
+  butterflyPass:edits.butterflyPass??(sameSource?scene.butterflyPass:undefined),
   framing:sameSource?scene.framing:undefined,
   interaction:scene.interaction,
  });
@@ -489,6 +564,7 @@ export function editPhotoScene(prompt,previousPrompt,photo,scene){
 
 export function localPhotoScenes(prompt,photo,base=DEFAULT_SCENE){
  const settings=withMotionSpeed(base,promptSettings(prompt,base));
+ const direction=prompt.toLowerCase(), prints=orderedPhotoPrints(direction), colors=photoColorDirection(direction);
  const sameSource=base.kind==='image'&&base.image===photo.data;
  const frames=photo.frames?.filter(Boolean)??(sameSource?base.frames:[])??[];
  const modes=settings.renderMode?[settings.renderMode,settings.renderMode,settings.renderMode]:['ascii','creature','dither'];
@@ -496,9 +572,16 @@ export function localPhotoScenes(prompt,photo,base=DEFAULT_SCENE){
  // Keep the requested settings in the first result. If treatment and palette are
  // fixed, sample real rendering parameters so the other results are useful too.
  const alternatives=(anchor,min,max,step)=>[...new Set([anchor,anchor-step,anchor+step,anchor-step*2,anchor+step*2,min,max].map(value=>Math.max(min,Math.min(max,value))))];
- return modes.map((renderMode,index)=>{
-  const detail=number(settings.density,renderMode==='ascii'?120:220,40,renderMode==='ascii'||renderMode==='painted'?140:320);
-  const density=settings.renderMode?alternatives(detail,40,renderMode==='ascii'||renderMode==='painted'?140:320,Math.max(20,Math.round(detail*.28)))[index]:detail;
+ return modes.map((fallbackMode,index)=>{
+  const wanted = prints.length>1 ? prints[index] : prints[0];
+  const process = wanted?.process;
+  const printedCharset = process==='braille' || process==='dots' ? process : undefined;
+  const renderMode = printedCharset ? 'creature' : process ?? fallbackMode;
+  const numericDetail = /\b(?:detail|density)\s*(?:of|=|:)?\s*\d+/.test(direction);
+  const [min,max] = renderMode==='ascii' && !numericDetail ? asciiPhotoRange(direction) : [40,densityLimit('image',renderMode)];
+  const detail = number(settings.density,renderMode==='ascii'?min:220,min,max);
+  const step = Math.min(Math.max(20,Math.round(detail*.28)),Math.floor((max-min)/2));
+  const density = settings.renderMode ? alternatives(detail,min,max,step)[index] : detail;
   const grain=number(settings.grain,number(base.grain,.25,0,1),0,1);
   return validateScene({
    ...base,kind:'image',image:photo.data,frames,eyePoints:sameSource?base.eyePoints:[],
@@ -506,11 +589,14 @@ export function localPhotoScenes(prompt,photo,base=DEFAULT_SCENE){
    wingRig:sameSource?base.wingRig:undefined,
    artMotion:sameSource?base.artMotion:undefined,
    vegetationWind:sameSource?base.vegetationWind:undefined,
+   butterflyPass:sameSource?base.butterflyPass:undefined,
    framing:sameSource?base.framing:undefined,
-   palette:palettes[index],renderMode,
    animation:frames.length===2?'growl':'breathe',atmosphere:'none',interaction:'ambient',speed:base.speed??.6,
-   title:photoTitle(photo.name,photoTreatmentName(renderMode,settings.charset??base.charset),settings.renderMode?' '+(index+1):''),
-   seed:17+index*23,...settings,density,
+   title:photoTitle(photo.name,photoTreatmentName(renderMode,printedCharset??settings.charset??base.charset),settings.renderMode&&prints.length<2?' '+(index+1):''),
+   seed:17+index*23,...settings,renderMode,charset:printedCharset??(prints.length>1?'mixed':settings.charset??base.charset),
+   palette:wanted?.palette??colors.palette??(colors.blackAndWhite?(sameSource?base.palette:'original'):palettes[index]),
+   blackAndWhite:colors.blackAndWhite??(sameSource?base.blackAndWhite:undefined),preserveAccent:colors.preserveAccent??base.preserveAccent,
+   density:prints.length>1?photoPrintDensity(direction,renderMode,density,wanted?.fine):wanted?.fine&&renderMode==='dither'?Math.max(220,density):density,
    grain:renderMode==='painted'?alternatives(grain,0,1,.25)[index]:grain,
    interaction:'ambient',
   });

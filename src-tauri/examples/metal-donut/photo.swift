@@ -510,6 +510,8 @@ final class PhotoRenderer: NSObject, WallpaperRenderer {
         return texture
     }
 
+    private var neutralPrint: Bool { palette == .mono && !preserveAccent }
+
     private func makeDitherPlate(_ source: PhotoSource, width: Int, height: Int) throws -> PhotoPlate {
         let aspect = Double(width) / Double(height)
         var cols = Int((density * 2).rounded())
@@ -524,7 +526,8 @@ final class PhotoRenderer: NSObject, WallpaperRenderer {
 
         var indices = [UInt8](repeating: 0, count: cols * rows)
         var rgb = [UInt8](repeating: 0, count: 15)
-        for (index, color) in palette.ditherColors.enumerated() {
+        let neutralInks: [SIMD4<Float>] = [[7,7,7,255], [56,56,56,255], [141,141,141,255], [237,237,237,255]]
+        for (index, color) in (neutralPrint ? neutralInks : palette.ditherColors).enumerated() {
             rgb[index * 3] = UInt8(color.x)
             rgb[index * 3 + 1] = UInt8(color.y)
             rgb[index * 3 + 2] = UInt8(color.z)
@@ -627,6 +630,7 @@ final class PhotoRenderer: NSObject, WallpaperRenderer {
         case .mint: (low, high) = ([6, 19, 17, 255], [200, 244, 181, 255])
         case .amber: (low, high) = ([22, 14, 11, 255], [255, 225, 165, 255])
         case .ice: (low, high) = ([7, 15, 28, 255], [211, 239, 255, 255])
+        case .mono where neutralPrint: (low, high) = ([11, 11, 11, 255], [242, 242, 242, 255])
         case .mono: (low, high) = ([8, 11, 14, 255], [233, 244, 241, 255])
         }
         return (low / 255, high / 255)
@@ -727,10 +731,10 @@ final class PhotoRenderer: NSObject, WallpaperRenderer {
                 points.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
             }
         } else if glyphMode != nil {
-            uniforms = [motion, [bend, blend, 0, 0]]
+            uniforms = [motion, [bend, blend, neutralPrint ? 1 : 0, glyphMode == .ascii ? 0.29 : 0]]
             if let glyphAtlas { encoder.setFragmentTexture(glyphAtlas, index: 1) }
         } else {
-            uniforms = [motion, [bend, blend, 0, 0]] + from.colors + to.colors + rest.colors
+            uniforms = [motion, [bend, blend, palette == .original && !preserveAccent ? 1 : 0, 0]] + from.colors + to.colors + rest.colors
         }
         uniforms.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0) }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -880,7 +884,12 @@ final class PhotoRenderer: NSObject, WallpaperRenderer {
             }
             let covered = treatment != .dither || atmosphere != nil || plates.count > 1 || artworkMotion != nil
                 ? pixels.allSatisfy { $0 >> 24 == 255 }
-                : pixels.allSatisfy { legal.contains($0) }
+                : pixels.allSatisfy { pixel in
+                    if palette == .original && !preserveAccent {
+                        return pixel >> 24 == 255 && [0, 8, 16].allSatisfy { ((pixel >> $0) & 255) % 51 == 0 }
+                    }
+                    return legal.contains(pixel)
+                }
             guard covered else {
                 throw RenderSetupError("Photo output failed opacity or palette verification.")
             }

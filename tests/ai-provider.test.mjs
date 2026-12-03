@@ -48,6 +48,14 @@ test('creator labels distinguish planning variations from generating still image
   update();
   assert.equal(byId('generateLabel').textContent, 'Use photo');
   assert.equal(byId('recipePromptDisclosure').hidden, true);
+  state.engine.vision = true;
+  update();
+  assert.equal(byId('generateLabel').textContent, 'Plan photo looks with Ollama');
+  assert.equal(byId('generateReference').textContent, 'Use photo locally');
+  context.creatorSnapshot = { photoEditPrompt:'keep this source' };
+  update();
+  assert.equal(byId('generateLabel').textContent, 'Apply');
+  assert.equal(byId('generateReference').textContent, 'Plan photo looks with Ollama');
   state.mode = 'imagine';
   context.creatorSnapshot = { artworkRetry: { options: [{}], selected: 0 } };
   update();
@@ -169,7 +177,7 @@ test('an explicitly shared print and palette survive a model varying the wrong c
   const recipe=JSON.stringify({treatments:['braille','ascii','dither'].map(printProcess=>({printProcess,palette:'mint'}))});
   const looks=prompt=>parseAiPhotoPlan(recipe, photo, undefined, prompt).scenes.map(s=>[s.renderMode,s.palette]);
   assert.deepEqual(looks('Keep the camera locked. Keep it as an amber dither print.'), Array(3).fill(['dither','amber']));
-  assert.deepEqual(looks('First give me an amber dither print, then an ice Braille and painted original.'), [['creature','mint'],['ascii','mint'],['dither','mint']]);
+  assert.deepEqual(looks('First give me an amber dither print, then an ice Braille and painted original.'), [['dither','amber'],['creature','ice'],['painted','original']]);
 });
 
 test('planning new looks on the same motion source keeps its film, rig or expression sequence', () => {
@@ -269,4 +277,32 @@ test('manual entry cannot buy from a known reference-only OpenRouter model witho
     imageModelDetails: new Map([['reference/edit', {requiresReference:true}]]),
   });
   await assert.rejects(request('an ocean', {provider:'openrouter-image',model:'reference/edit'}, 1, 1), /needs a reference/i);
+});
+
+test('photo planning and local printing have distinct primary, secondary and keyboard actions', () => {
+  const handlers = new Map(), calls = [];
+  const controls = new Map(['generate','generateReference','createDialog','settingsDialog','prompt'].map(id => [id, {
+    open:id==='createDialog',
+    addEventListener(type, callback) { handlers.set(id+type,callback); },
+    click() { handlers.get(id+'click')(); }
+  }]));
+  const context = { byId:id=>controls.get(id), state:{mode:'photo',photo,engine:{provider:'ollama',vision:true}},
+    invoke(){}, expressionCount:()=>0, creatorSnapshot:{},
+    generate:({reference=false}={})=>calls.push(reference?'ollama':'local'), referenceArtworkReady:()=>false,
+    document:{addEventListener:(name,fn)=>handlers.set(name,fn)} };
+  const helper = app.slice(app.indexOf('function primaryPhotoPlanner('),app.indexOf('function updateEngineControls('));
+  const buttons = app.slice(app.indexOf("byId('generate').addEventListener('click'"),app.indexOf("byId('newScene').addEventListener"));
+  const keyboard = app.slice(app.lastIndexOf("document.addEventListener('keydown'"),app.indexOf('\n}',app.lastIndexOf("document.addEventListener('keydown'")));
+  runInNewContext(helper+'\n'+buttons+'\n'+keyboard,context);
+  controls.get('generate').click();
+  controls.get('generateReference').click();
+  const enter={key:'Enter',target:controls.get('prompt'), preventDefault(){}};
+  handlers.get('keydown')(enter);
+  handlers.get('keydown')({...enter,shiftKey:true});
+  handlers.get('keydown')({...enter,isComposing:true});
+  assert.deepEqual(calls,['ollama','local','ollama']);
+  context.creatorSnapshot={photoEditPrompt:'keep this edit'};
+  controls.get('generate').click();
+  handlers.get('keydown')(enter);
+  assert.deepEqual(calls,['ollama','local','ollama','local']);
 });

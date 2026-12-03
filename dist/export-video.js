@@ -41,13 +41,14 @@ export function canExportVideo() {
 }
 
 export function videoLoopPlan(scene, [width, height]) {
-  if (!scene.vegetationWind && (scene.animation === 'still' || !(scene.speed > 0))) return null;
-  const duration = AsciiRenderer.authoredPeriod(scene) / (scene.vegetationWind ? 1 : scene.speed);
+  const independentMotion = scene.vegetationWind || scene.butterflyPass;
+  if (!independentMotion && (scene.animation === 'still' || !(scene.speed > 0))) return null;
+  const duration = AsciiRenderer.authoredPeriod(scene) / (independentMotion ? 1 : scene.speed);
   if (!(duration > 0 && duration <= MAX_CYCLE_SECONDS)) return null;
   const asset = AsciiRenderer.landscapeAsset(scene);
   // The full-frame movie is already encoded. Use it only for the same
   // composition and timing that the renderer would draw into this viewport.
-  const original = asset && scene.speed === 1 && scene.renderMode === 'painted'
+  const original = asset && !scene.blackAndWhite && scene.speed === 1 && scene.renderMode === 'painted'
     && scene.palette === 'original' && scene.grain === 0 && scene.atmosphere === 'none'
     && (scene.framing?.[2] ?? 1) === 1 && width > 1 && height > 1
     && Math.abs(height - width / FILM_ASPECT[scene.artMotion]) <= 1;

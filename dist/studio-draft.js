@@ -7,9 +7,10 @@ export const MAX_ARTWORK_OPTIONS = 3;
 // Keep only editable settings and their display name. A reset never restores old artwork or a source prompt.
 export function treatmentSettings(scene) {
   const { title, fieldStyle, renderMode, palette, charset, density, animation, speed, glow, grain,
-    atmosphere, interaction, vegetationWind = 'off', framing = CENTERED_FRAMING } = scene;
+    atmosphere, interaction, vegetationWind = 'off', butterflyPass = false, blackAndWhite = false, framing = CENTERED_FRAMING } = scene;
   return { title, fieldStyle, renderMode, palette, charset, density, animation, speed, glow, grain,
-    atmosphere, interaction, vegetationWind, framing };
+    atmosphere, interaction, vegetationWind, butterflyPass, blackAndWhite, framing,
+    ...(typeof scene.preserveAccent === 'boolean' ? {preserveAccent:scene.preserveAccent} : {}) };
 }
 
 function packDraft({ variants, selected, prompts = [], savedVersions = [], treatmentDefaults }) {
