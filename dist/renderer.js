@@ -1685,8 +1685,16 @@ export class AsciiRenderer {
     // Hidden preview cards have no layout. Keep the last frame without allocating huge buffers.
     if(rect.width<=0||rect.height<=0)return null;
     const width=rect.width,height=rect.height;
-    const dpr=canvasScale(width,height,this.pixelRatio??(window.devicePixelRatio||1),this.maxPixels,this.nativeResolution);const cols=Math.round(this.scene.density);const cell=width/cols;const rows=Math.max(12,Math.round(height/(cell*1.58)));
+    const dpr=canvasScale(width,height,this.pixelRatio??(window.devicePixelRatio||1),this.maxPixels,this.nativeResolution);
+    let cols=Math.round(this.scene.density);
+    let rows=Math.max(12,Math.round(height*cols/(width*1.58)));
     const kind=this.scene.kind;
+    // Match the Metal photo renderer. A tall crop keeps its full output height
+    // while the temporary glyph grid stays within the same 512-row budget.
+    if(kind==='image' && rows>512){
+      cols=Math.max(1,Math.round(cols*512/rows));
+      rows=512;
+    }
     const surface=kind==='image'||kind==='field'?kind:'landscape';
     const key=`${width}|${height}|${cols}|${dpr}|${surface}`;
     return {width,height,cols,rows,dpr,key};

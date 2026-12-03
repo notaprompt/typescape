@@ -148,9 +148,17 @@
     "type": "object",
     "additionalProperties": false,
     "required": [
+      "subjectMotionQuote",
+      "photoMotionQuote",
       "treatments"
     ],
     "properties": {
+      "subjectMotionQuote": {
+        "type": "string"
+      },
+      "photoMotionQuote": {
+        "type": "string"
+      },
       "treatments": {
         "type": "array",
         "minItems": 3,

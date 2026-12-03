@@ -19,7 +19,7 @@ import {
   validateScene,
   sameScene,
   parseAiScenes,
-  parseAiPhotoTreatments,
+  parseAiPhotoPlan,
   localScenes,
   localPhotoScenes,
   generatedArtworkScenes,
@@ -117,8 +117,6 @@ let queuedWallpaperAudio;
 let audioForwarding;
 let audioState = { status: 'idle', source: null, name: '' };
 const QUIET_AUDIO = { bass: 0, mid: 0, high: 0, level: 0, beat: 0 };
-
-const PHOTO_RECIPE_INSTRUCTION = `Look at the attached photograph. Return JSON with exactly three treatments using the supplied schema. Keep the same subject and composition. Give each treatment a short title drawn from something visible. Set printProcess to the requested print: painted, ascii, dither (ordered pixels), braille (eight-dot glyphs), dots (halftone), or creature (dense mixed glyphs). Follow the user’s order and pair each named print with its requested palette. If unspecified, vary prints and palettes. Density is 40–140 for painted/ascii and 40–320 for the other processes. Speed is 0–2; use 0.35 for subtle motion. Glow and grain are fractions from 0 to 1, e.g. 0.15, never percentages. When the user asks for motion, the first option must use drift or breathe with positive speed. These move the entire image gently; isolated objects cannot be animated. Keep atmosphere "none" unless snow, embers or glitter were explicitly requested. Preserve quiet areas. User direction: `;
 
 const RECIPE_INSTRUCTION = `First decide whether this limited renderer can actually depict the main subject AND its requested motion. For a subject it cannot draw or animate, return {"fit":"needs_original_art","scenes":[]}. A generic landscape with a related title does not depict an independently moving subject. If the request fits, return {"fit":"supported","scenes":[...]} with exactly three recipes. Each object: {"kind":"coast|forest|city|space|mountains|field","fieldStyle":"donut|knot|mobius|ribbon|vortex|contour|ripple|wake","renderMode":"ascii|dither","animation":"still|drift","interaction":"ambient|pointer|music","palette":"miami|mint|amber|ice|mono|original","density":180,"speed":0.6,"glow":0.35,"seed":17,"subject":"knight|none","title":"short title"}. Choose actual allowed values, not pipe-separated strings. Fields support real 3D donut, trefoil knot and Möbius surfaces, plus abstract Ribbon/Vortex/Contour and reactive Ripple/Wake. Dither is only available for donut, knot and mobius fields; other recipes use ASCII. 3D drift is a seamless rotation loop; still freezes motion. fieldStyle applies only to fields. Start interaction ambient unless pointer or music was explicitly requested; music capture requires the user to choose a source later. Honor requested palette, speed, detail and still/loop. Density 40-140 for scenery or 40-320 for fields, speed 0-2, glow 0-1, seed integer 0-999999. Only the small generic knight is available as a scenery character. Only reinterpret an unsupported subject as an abstract form if the user explicitly asks for abstraction. You cannot draw arbitrary new objects, reconstruct 3D from photos, generate images, browse, or execute code. User concept: `;
 
@@ -778,7 +776,7 @@ function updateEngineControls() {
   byId('generateReference').textContent = localVision ? 'Plan photo looks with Ollama' : localPlanner ? 'Choose an Ollama vision model' : referenceReady ? 'Generate from reference' : 'Choose a reference model';
   byId('referenceDisclosure').textContent = !state.photo && artworkRetry
     ? 'Attach a reference photo to generate another version.'
-    : localVision ? 'Your local vision model chooses three treatments for this photo.'
+    : localVision ? 'Ollama chooses three looks. On a single photo, drift and breathing move the whole image.'
     : localPlanner ? 'Your current model plans scenes. A local vision model can also choose three photo treatments.'
     : referenceReady
     ? `Sends the reference photo and prompt to ${service}. Charges may apply.`
@@ -824,10 +822,13 @@ async function requestAiScenes(prompt, engine, photo, sourceScene) {
   generationController = controller;
   try {
     if (photo) {
-      const reply = await requestAiText(PHOTO_RECIPE_INSTRUCTION + prompt, engine, controller, 'photo_treatments', photo.data);
-      return parseAiPhotoTreatments(reply, photo, sourceScene);
+      const existingMotion = sourceScene?.artMotion || sourceScene?.wingRig || (sourceScene?.frames?.length === 2 && 'expression sequence');
+      const direction = prompt || 'Choose three photo treatments.';
+      const context = existingMotion ? `This source already plays ${existingMotion}.\n` : '';
+      const reply = await requestAiText(context + direction, engine, controller, 'photo_treatments', photo.data);
+      return parseAiPhotoPlan(reply, photo, sourceScene, prompt);
     }
-    return parseAiScenes(await requestAiText(RECIPE_INSTRUCTION + prompt, engine, controller));
+    return { scenes: parseAiScenes(await requestAiText(RECIPE_INSTRUCTION + prompt, engine, controller)) };
   } finally {
     if (generationController === controller) generationController = null;
   }
@@ -1090,19 +1091,17 @@ async function generate({ reference = false } = {}) {
     }
     const sourceScene = referencePhoto && engine.provider === 'ollama' && creatorSnapshot?.photoEditPrompt !== undefined && state.scene.image === referencePhoto.data
       ? editPhotoScene(draft, creatorSnapshot.photoEditPrompt, state.photo, state.scene) : undefined;
-    const scenes = localPhoto
-      ? localPhotoScenes(prompt, state.photo, state.scene)
-      : engine.provider === 'local'
-        ? localScenes(prompt, state.scene)
-        : generatesArtwork
-          ? await requestAiArtwork(prompt, engine, request, revision, referencePhoto?.data)
-          : await requestAiScenes(prompt, engine, referencePhoto, sourceScene);
+    let scenes, motionNotice;
+    if (localPhoto) scenes = localPhotoScenes(prompt, state.photo, state.scene);
+    else if (engine.provider === 'local') scenes = localScenes(prompt, state.scene);
+    else if (generatesArtwork) scenes = await requestAiArtwork(prompt, engine, request, revision, referencePhoto?.data);
+    else ({ scenes, motionNotice } = await requestAiScenes(prompt, engine, referencePhoto, sourceScene));
     if (!scenes || request !== generationRequest || state.revision !== revision) return;
     if (artworkRetry?.options.some(option => option.variants[0].image === scenes[0].image)) {
       notify('This image is already in the comparison. Try changing the prompt.');
       return;
     }
-    await prepareSelection(scenes[0], artwork => {
+    const applied = await prepareSelection(scenes[0], artwork => {
       if (generatesArtwork) addArtworkOption(scenes, prompt, referencePhoto, artworkRetry);
       state.variants = scenes;
       state.treatmentDefaults = scenes.map(treatmentSettings);
@@ -1113,6 +1112,7 @@ async function generate({ reference = false } = {}) {
       renderVariants();
       return finishSelection();
     }, { revision, dialog });
+    if (applied && motionNotice && request === generationRequest) notify(motionNotice);
   } catch (error) {
     if (request === generationRequest) reportError(error, 'Could not create scenes.');
   } finally {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { parseAiPhotoTreatments, parseAiScenes, photoVariantCaption, validateScene } from '../dist/scene.js';
+import { parseAiPhotoPlan, parseAiPhotoTreatments, parseAiScenes, photoVariantCaption, validateScene } from '../dist/scene.js';
 
 const photo = { data: 'data:image/jpeg;base64,YQ==', name: 'Heron' };
 const treatments = ['painted', 'ascii', 'dither'].map(renderMode => ({
@@ -118,6 +118,60 @@ test('an unsupported text request keeps fabricated alternatives out of the Studi
   assert.throws(() => parseAiScenes(JSON.stringify({fit:'supported',scenes:[]})), /exactly three/);
 });
 
+test('unsupported subject or pointer motion keeps the requested photo prints and a locked camera', () => {
+  const looks = treatments.map(t => ({...t, printProcess:'dither', palette:'amber', animation:'breathe', speed:.35}));
+  const prompt = 'Flap its wings and follow my mouse.';
+  const plan = JSON.stringify({subjectMotionQuote:'flap its wings', photoMotionQuote:'slow drift', treatments:looks});
+  const {scenes, motionNotice} = parseAiPhotoPlan(plan, photo, undefined, prompt);
+  assert.deepEqual(scenes.map(s => [s.renderMode,s.palette,s.animation,s.speed,s.interaction]),
+    Array(3).fill(['dither','amber','still',0,'ambient']));
+  assert.match(motionNotice, /Expression photos.*Library → Ripple/);
+  assert.equal(parseAiPhotoPlan(plan, photo, undefined, 'Amber dither with slow drift').motionNotice, '');
+  const mixed = JSON.stringify({subjectMotionQuote:'Flap its wings', photoMotionQuote:'slow drift', treatments:looks});
+  const partial = parseAiPhotoPlan(mixed, photo, undefined, 'Flap its wings and add slow drift');
+  assert.match(partial.motionNotice, /Expression photos/);
+  assert.doesNotMatch(partial.motionNotice, /Ripple/);
+  assert.equal(partial.scenes[0].animation, 'drift');
+  assert.match(partial.scenes[0].title, /^Heron · Dither/);
+
+});
+
+test('reference-photo directions distinguish motion commands from what is in the picture', () => {
+  const recipe = JSON.stringify({treatments:treatments.map(t => ({...t,animation:'breathe',speed:.35}))});
+  const plan = (prompt, source) => parseAiPhotoPlan(recipe, photo, source, prompt);
+  for (const ordinary of ['Make an amber dither print of this small mouse.', 'The heron is in front of a music shop.', 'No pointer response. Add slow drift.', 'Keep the bird still and let the entire photo drift.']) {
+    assert.equal(plan(ordinary).motionNotice, '', ordinary);
+  }
+  assert.match(plan('React to the beat.').motionNotice, /Pointer or Music/);
+  assert.match(plan('Make the bird flap its wings.').motionNotice, /Expression photos/);
+  assert.equal(plan('Animate only the heron opening its beak.').scenes[0].animation, 'still');
+  const authored = {kind:'image',image:photo.data,frames:[photo.data,photo.data],animation:'growl',speed:1};
+  const existing = plan('Make the bird flap its wings.', authored);
+  assert.equal(existing.scenes[0].animation, 'growl');
+  assert.doesNotMatch(existing.motionNotice, /two more/);
+});
+
+test('a locked reference or an explicit request for no particles overrides an invented treatment', () => {
+  const recipe = JSON.stringify({treatments:treatments.map(t => ({...t,animation:'drift',speed:.35,atmosphere:'glitter'}))});
+  const plan = prompt => parseAiPhotoPlan(recipe, photo, undefined, prompt).scenes[0];
+  for (const prompt of ['Keep the camera locked.', 'The background must stay perfectly still.']) {
+    const s=plan(prompt);
+    assert.equal(s.animation, 'still');
+    assert.equal(s.speed, 0);
+    assert.equal(s.atmosphere, 'none');
+  }
+  const moving = plan('Use slow whole-image drift. No particles.');
+  assert.equal(moving.animation, 'drift');
+  assert.equal(moving.atmosphere, 'none');
+});
+
+test('an explicitly shared print and palette survive a model varying the wrong controls', () => {
+  const recipe=JSON.stringify({treatments:['braille','ascii','dither'].map(printProcess=>({printProcess,palette:'mint'}))});
+  const looks=prompt=>parseAiPhotoPlan(recipe, photo, undefined, prompt).scenes.map(s=>[s.renderMode,s.palette]);
+  assert.deepEqual(looks('Keep the camera locked. Keep it as an amber dither print.'), Array(3).fill(['dither','amber']));
+  assert.deepEqual(looks('First give me an amber dither print, then an ice Braille and painted original.'), [['creature','mint'],['ascii','mint'],['dither','mint']]);
+});
+
 test('planning new looks on the same motion source keeps its film, rig or expression sequence', () => {
   const stillRecipes = JSON.stringify({treatments: treatments.map(item => ({...item, animation:'still', speed:0, artMotion:'herbarium'}))});
   const base = {kind:'image', image:photo.data, speed:1.3, framing:[0.4,0.7,1.6]};
@@ -158,8 +212,8 @@ test('invalid model treatments and missing reference pixels fail without replaci
 test('photo looks send the exact reference only through the explicit Ollama recipe path', async () => {
   const calls = [];
   const request = runInNewContext(requestFunctions + '\nrequestAiScenes', {
-    AbortController, generationController: null, RECIPE_INSTRUCTION: 'Recipe: ', PHOTO_RECIPE_INSTRUCTION: 'Photo: ',
-    parseAiPhotoTreatments, parseAiScenes,
+    AbortController, generationController: null, RECIPE_INSTRUCTION: 'Recipe: ',
+    parseAiPhotoPlan, parseAiScenes,
     invoke: async (type, args) => {
       calls.push({type, args: {...args}});
       return args.purpose === 'photo_treatments' ? response
@@ -167,10 +221,10 @@ test('photo looks send the exact reference only through the explicit Ollama reci
     },
   });
   const engine = {provider: 'ollama', model: 'test:7b'};
-  assert.equal((await request('quiet water', engine, photo))[0].image, photo.data);
-  assert.equal((await request('a coast', engine))[0].kind, 'coast');
+  assert.equal((await request('quiet water', engine, photo)).scenes[0].image, photo.data);
+  assert.equal((await request('a coast', engine)).scenes[0].kind, 'coast');
   assert.deepEqual(calls, [
-    {type: 'provider_generate', args: {provider:'ollama',model:'test:7b',prompt:'Photo: quiet water',apiKey:null,purpose:'photo_treatments',imageDataUrl:photo.data}},
+    {type: 'provider_generate', args: {provider:'ollama',model:'test:7b',prompt:'quiet water',apiKey:null,purpose:'photo_treatments',imageDataUrl:photo.data}},
     {type: 'provider_generate', args: {provider:'ollama',model:'test:7b',prompt:'Recipe: a coast',apiKey:null}},
   ]);
 });

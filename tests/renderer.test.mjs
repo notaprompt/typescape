@@ -14,6 +14,18 @@ function runtime(globals = {}) {
 }
 const { sobelEdges, edgeCharacter, keepPreviousGlyph, growlPose, AsciiRenderer, RippleField } = runtime();
 
+test('the photo glyph grid retains the requested detail on desktop and follows Metal on tall crops', () => {
+  for (const [width, height, columns, rows] of [
+    [3456, 2234, 250, 102], [900, 1350, 250, 237],
+    [32, 1800, 14, 512], [1, 3200, 1, 512],
+  ]) {
+    const renderer = {canvas: {getBoundingClientRect: () => ({width, height})},
+      pixelRatio: 1, scene: {kind: 'image', renderMode: 'creature', charset: 'braille', density: 250}};
+    const layout = AsciiRenderer.prototype.layout.call(renderer);
+    assert.deepEqual([layout.cols, layout.rows], [columns, rows]);
+  }
+});
+
 function pngHeader(width, height) {
   const header = Buffer.alloc(33);
   header.set(Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'));

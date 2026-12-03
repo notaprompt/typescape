@@ -69,7 +69,7 @@ I gave `qwen2.5vl:7b` the same request twice in 0.1.22. First it got a heron sta
 
 The heron keeps its reflection. The train keeps moving behind the columns at the same speed. Ollama picked the print settings locally. Studio applied them to the supplied picture or the existing film. [Watch the train move](https://typescape-wallpapers.adc-acampos.chatgpt.site/mac/last-service/)
 
-To try it, open **AI → Ollama** in the Mac app, select an installed vision model and choose **Connect**. Add a picture under **New → Photo** or open a Library image with **Edit source**, enter your prompt, then choose **Plan photo looks with Ollama**. [Earlier moth study](docs/ollama-moth.jpg)
+To try it, open **AI → Ollama** in the Mac app, select an installed vision model and choose **Connect**. Add a picture under **New → Photo** or open a Library image with **Edit source**, enter your prompt, then choose **Plan photo looks with Ollama**. You can watch all six heron treatments and download the same editable recipes. [Open the local model comparison](https://typescape-wallpapers.adc-acampos.chatgpt.site/model-studies/) · [Earlier moth study](docs/ollama-moth.jpg)
 
 Local editing and exports work offline. For a new still image, Studio can send your prompt and attached reference to OpenAI or OpenRouter using your own key.
 

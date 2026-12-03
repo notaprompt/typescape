@@ -104,9 +104,11 @@ export function validateScene(value, { allowImage = true } = {}) {
     ...(framing.some((part, i) => part !== CENTERED_FRAMING[i]) ? { framing } : {}),
   };
 }
-function aiRecipeList(text, key) {
+function readAiRecipe(text) {
  const clean=text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
- let data;try{data=JSON.parse(clean);}catch{throw Error('The model did not return a valid scene recipe. Try again or choose another model.');}
+ try{return JSON.parse(clean);}catch{throw Error('The model did not return a valid scene recipe. Try again or choose another model.');}
+}
+function aiRecipeList(data, key) {
  if (key === 'scenes' && data?.fit === 'needs_original_art') {
   throw Error('This prompt needs original artwork or independently moving objects. Try a built-in form like Ripple, or choose a film in Library to restyle.');
  }
@@ -115,7 +117,7 @@ function aiRecipeList(text, key) {
  return values;
 }
 export function parseAiScenes(text) {
-  return aiRecipeList(text, 'scenes').map(recipe => {
+  return aiRecipeList(readAiRecipe(text), 'scenes').map(recipe => {
     const scene = validateScene({ ...recipe, creatorCredit: undefined }, { allowImage: false });
     const form = scene.kind === 'field' ? scene.fieldStyle : scene.kind;
     const label = form === 'mobius' ? 'Möbius' : form === 'knot' ? 'Trefoil'
@@ -126,12 +128,60 @@ export function parseAiScenes(text) {
     return { ...scene, title: `${label} · ${scene.title}`.slice(0, 70).trimEnd() };
   });
 }
-export function parseAiPhotoTreatments(text, photo, sourceScene) {
+// A subject in a photograph can itself be a mouse, a speaker or a band.
+// Look for directions addressed to the renderer before treating these as inputs.
+function photoMotionRequest(prompt, recipe) {
+ const direction = prompt.toLowerCase();
+ const clauses = direction.split(/[.,;!?\n]|\b(?:and|but)\b/);
+ const mentionsInput = /\b(?:mouse|pointer|cursor|music|audio|sound|beat)s?\b/;
+ const response = /\b(?:react\w*|respond\w*|follow\w*|track\w*|chase\w*|sync\w*|puls\w*|interactive|interaction|input|mode|control\w*)\b/;
+ const subjectCommand = /\b(?:animate|move)\s+(?:only|just)\s+(?!(?:(?:the|this|my|entire|whole|full)\s+)*(?:image|photo(?:graph)?|picture|frame|camera|print|wallpaper|scene)\b)|\b(?:make|let|have)\s+[^,;.!?]{1,65}?\s(?:flap|blink|wag|nod|walk|run|swim|fly|dance|wave|turn its head|open its|close its)\b/;
+ const negative = /\b(?:never|without|do not|don't|don’t|no need to)\s*$/;
+ const positiveSubject = clauses.some(clause => {
+  const match = subjectCommand.exec(clause);
+  return match && !negative.test(clause.slice(0, match.index));
+ });
+ const interaction = clauses.some(clause => mentionsInput.test(clause) && response.test(clause)
+   && ['pointer','music'].includes(requestedInteraction(clause.replace(/\b(?:beats?|sound)\b/g,'music'), 'ambient')));
+ const quoted = value => typeof value === 'string' && value.trim().length >= 3 && direction.includes(value.trim().toLowerCase());
+ const subjectAction = /\b(?:flap|blink|wag|nod|move|wave|walk|open|close|turn|dance|swim|jump|fly|run)\w*\b|\b\w+ing\b/;
+ const subject = positiveSubject || (quoted(recipe?.subjectMotionQuote) && subjectAction.test(recipe.subjectMotionQuote.toLowerCase()));
+ const locked = /\b(?:camera|background)\s+(?:(?:perfectly|completely|absolutely|stays?|remains?|must|be|is|should)\s+)*(?:still|static|fixed|locked|stationary)\b|\b(?:locked|fixed|stationary|static)\s+(?:camera|background)\b/.test(direction);
+ const noParticles = /\b(?:no|without|disable)\s+(?:any\s+)?(?:particles?|particle (?:overlay|effects?)|atmospher(?:e|ic effects?))\b|\bparticles? off\b/.test(direction);
+ const explicitCamera = clauses.find(clause => /\b(?:drift|breath(?:e|ing))\b/.test(clause)
+   && !/\b(?:without|no|never|not)\b/.test(clause)
+   && (/\b(?:whole[- ](?:image|photo|frame)|camera|entire (?:image|photo))\b/.test(clause)
+    || /^\s*(?:(?:add|use|with|also|a|an|some|slow|subtle|gentle|slight)\s+)*(?:drift|breathing)\b/.test(clause)));
+ const camera = explicitCamera || (quoted(recipe?.photoMotionQuote) ? recipe.photoMotionQuote : '');
+ return {subject, interaction, locked, noParticles, camera: promptSettings(camera).animation};
+}
+function sharedPhotoPrint(prompt) {
+ const direction = prompt.toLowerCase();
+ // Lists and per-option instructions belong to the model's three separate recipes.
+ if (/\b(?:first|second|third|one of|another|other (?:two|looks?|prints?)|vary|different)\b/.test(direction)) return {};
+ const prints = direction.match(/\b(?:ascii|dither(?:ed)?|braille|painted|creature|halftone dots)\b/g) ?? [];
+ if (new Set(prints).size !== 1 || /\b(?:no|without|avoid|not)\s+(?:an?\s+)?(?:ascii|dither(?:ed)?|braille|painted|creature|halftone dots)\b/.test(direction)) return {};
+ if (prints[0] === 'creature' && !/\bcreature (?:print|mode|look|treatment)\b/.test(direction)) return {};
+ const process = prints[0].replace('dithered','dither').replace('halftone dots','dots');
+ const palettes = new Set(Array.from(direction.matchAll(/\b(original|mono|ice|mint|amber|miami)\s+(?:ascii|dither(?:ed)?|braille|painted|creature|halftone dots)\b/g), match=>match[1]));
+ const palette = palettes.size === 1 ? [...palettes][0] : undefined;
+ return {process, palette};
+}
+export function parseAiPhotoPlan(text, photo, sourceScene, prompt = '') {
  if (!embeddedImage(photo?.data)) throw Error('Choose a photo before planning treatments.');
+ const data = readAiRecipe(text);
  const source = sourceScene?.kind === 'image' && sourceScene.image === photo.data ? sourceScene : undefined;
  const authoredMotion = source?.artMotion || source?.wingRig || source?.frames?.length === 2;
- const scenes = aiRecipeList(text,'treatments').map(treatment => {
-  const process = treatment?.printProcess;
+ const motion = photoMotionRequest(prompt, data);
+ const shared = sharedPhotoPrint(prompt);
+ const lockCamera = motion.locked || ((motion.subject || motion.interaction) && !['drift','breathe'].includes(motion.camera));
+ const requestedAtmosphere = motion.noParticles ? 'none' : lockCamera ? promptSettings(prompt).atmosphere ?? 'none' : undefined;
+ const directions = [];
+ if (motion.subject) directions.push(authoredMotion ? 'These looks preserve the source’s existing subject motion.' : 'Subject animation needs two more poses in Edit source → Expression photos.');
+ if (motion.interaction) directions.push('For interaction, open Library → Ripple and choose Pointer or Music.');
+ const motionNotice = directions.length ? `Photo looks applied. ${directions.join(' ')}` : '';
+ const scenes = aiRecipeList(data,'treatments').map(treatment => {
+  const process = shared.process ?? treatment?.printProcess;
   const dotPrint = process === 'braille' || process === 'dots';
   const renderMode = dotPrint ? 'creature' : process ?? treatment?.renderMode;
   if (!['painted','ascii','dither','creature'].includes(renderMode)) {
@@ -140,14 +190,15 @@ export function parseAiPhotoTreatments(text, photo, sourceScene) {
   // Earlier recipe responses carry the renderer's mode and character set separately.
   const charset = dotPrint ? process : process === undefined ? treatment.charset : 'mixed';
   const {title, palette, density, animation, speed, glow, grain, atmosphere} = treatment;
-  return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title, renderMode, palette, density, charset,
+  return validateScene({kind:'image', image:photo.data, creatorCredit:source?.creatorCredit ?? photo.creatorCredit, title:motionNotice ? photo.name || 'Photo' : title, renderMode, palette:shared.palette ?? palette, density, charset,
    artMotion:source?.artMotion, wingRig:source?.wingRig, frames:source?.frames, eyePoints:source?.eyePoints, framing:source?.framing,
-   animation:authoredMotion ? source.animation : animation, speed:authoredMotion ? source.speed : speed,
-   glow, grain, atmosphere, subject:'none', interaction:source?.interaction ?? 'ambient', preserveAccent:source?.preserveAccent ?? true});
+   animation:authoredMotion ? source.animation : lockCamera ? 'still' : motion.camera ?? animation,
+   speed:authoredMotion ? source.speed : lockCamera ? 0 : speed,
+   glow, grain, atmosphere:requestedAtmosphere ?? atmosphere, subject:'none', interaction:source?.interaction ?? 'ambient', preserveAccent:source?.preserveAccent ?? true});
  });
  const names = scenes.map(scene => scene.title.toLowerCase());
  const reserved = new Set(names);
- return scenes.map((scene, index) => {
+ const namedScenes = scenes.map((scene, index) => {
   const name = names[index];
   if (names.indexOf(name) === names.lastIndexOf(name)) return scene;
   const treatment = photoDisplayTreatment(scene);
@@ -158,6 +209,10 @@ export function parseAiPhotoTreatments(text, photo, sourceScene) {
   reserved.add(title.toLowerCase());
   return { ...scene, title };
  });
+ return {scenes:namedScenes, motionNotice};
+}
+export function parseAiPhotoTreatments(text, photo, sourceScene) {
+ return parseAiPhotoPlan(text, photo, sourceScene).scenes;
 }
 function requestedInteraction(prompt, current) {
   const mentions = /\b(mouse|pointer|cursor|music|audio|beat[- ]react\w*|sound[- ]react\w*)\b|\b(?:react(?:ion)? off|non[- ]reactive|no react(?:ion|ions|ivity)?\b(?!\s+to\b))/g;
@@ -350,9 +405,10 @@ export function withMotionSpeed(scene, changes, requestedSpeed = changes.speed) 
 function changedPromptSettings(prompt,previousPrompt,scene,settingsFor){
  const before=previousPrompt.trim(),after=prompt.trim();
  const suffix=after.startsWith(before)?after.slice(before.length):'';
- // Appended instructions take priority over the earlier wording.
- if(/^[,;\s]/.test(suffix))return withMotionSpeed(scene,settingsFor(suffix));
- const beforeSettings=settingsFor(before), afterSettings=settingsFor(after);
+ // Later sentences can revise a treatment. Keep decimal speeds and grain values intact.
+ const settingsInOrder=text=>Object.assign({},...text.split(/[.!?]+(?:\s+|$)/).map(settingsFor));
+ if(/^(?:[,;\s]|[.!?](?=\s|$))/.test(suffix))return withMotionSpeed(scene,settingsInOrder(suffix));
+ const beforeSettings=settingsInOrder(before), afterSettings=settingsInOrder(after);
  const changes=Object.fromEntries(Object.entries(afterSettings).filter(([key,value])=>value!==beforeSettings[key]));
  // An explicit speed in a rewritten recipe still applies when only its motion name changed.
  return withMotionSpeed(scene,changes,afterSettings.speed);
@@ -379,11 +435,10 @@ export function editPhotoScene(prompt,previousPrompt,photo,scene){
  const frames=photo.frames?.filter(Boolean)??(sameSource?scene.frames:[])??[];
  const startingSequence=frames.length===2&&(!sameSource||scene.frames?.length!==2);
  const edited=validateScene({
-  ...scene,...edits,
+  ...scene,...(startingSequence?withMotionSpeed(scene,{animation:'growl',...edits}):edits),
   image:photo.data,
   title:sameSource?scene.title:photoTitle(photo.name,photoTreatmentName(edits.renderMode??scene.renderMode,edits.charset??scene.charset)),
   frames,
-  animation:edits.animation??(startingSequence?'growl':scene.animation),
   eyePoints:sameSource?scene.eyePoints:[],
   creatorCredit:sameSource?scene.creatorCredit:undefined,
   wingRig:sameSource?scene.wingRig:undefined,
